@@ -1,6 +1,6 @@
 # Harness plan
 
-How this template's harness is built: one layer per PR, each with its own spec. The brief is `docs/harness-bootstrap-prompt.md`.
+How the harness was built in the `ai-bootstrap` template, one layer per PR, and this repo's own decisions since. The brief is `docs/harness-bootstrap-prompt.md`.
 
 ## Layers
 
@@ -37,6 +37,13 @@ Product-owner decisions that apply across layers. Spec-level decisions live in e
 | 2026-12-13 | The bootstrap prompt is a maintained document: each retro updates it with lessons that apply to any repo. Git history keeps the original. |
 | 2026-12-13 | Human setup lives in one ledger, `docs/setup.md`, with a verify command per step. A `setup-check` script is proposed to verify it.        |
 | 2026-12-26 | Node 26 (active LTS) replaces Node 22, to match job-alerts, Portfolio and chin-up.                                                        |
+| 2026-12-27 | Copied from the `ai-bootstrap` template at `c8cae8a`. Rows above are the template's decisions, kept as this repo's starting point.        |
+| 2026-12-27 | Public repository, TypeScript, Node and pnpm. Sessions run in claude.ai project threads and on the maintainer's machines.                 |
+| 2026-12-27 | Removed the template-only `bootstrap.md`, with its spec, checker and test.                                                                |
+| 2026-12-27 | The handoffs in `docs/handoffs/` on this date are the template's work, kept because their specs are still open.                           |
+| 2026-12-27 | Package names stay `@ai-bootstrap/*`, so template changes port cleanly.                                                                   |
+| 2026-12-27 | No template sync ledger yet, so the daily `template-sync` workflow does nothing.                                                          |
+| 2026-12-27 | The README has no copy steps here, so `review-verdicts` AC-4 means that `README.md` names the sensitive-path list.                        |
 
 ## Repository facts
 

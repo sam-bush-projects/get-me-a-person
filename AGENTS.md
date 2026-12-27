@@ -2,11 +2,11 @@
 
 ## Product
 
-`ai-bootstrap` is a **template repository** for AI-led development. It holds no product. It holds the harness: the files, checks, agents and rules that let a coding agent plan, build, test and verify changes safely while a human approves every spec. Projects copy it and then add their own packages.
+Get me a person: an app that emails a company's support bot for you and alerts you when a real person replies. Source of truth: `docs/briefs/get-me-a-person.md`. This repo is **public**: never commit real support emails or personal details.
 
 ## Status
 
-- **Exists:** the harness, guardrails included; status per layer: `docs/specs/README.md`. **Planned:** the rest of `docs/harness-plan.md`, one layer per PR.
+- **Exists:** the harness, guardrails included, copied from `ai-bootstrap`; status: `docs/specs/README.md`. **Next:** the brief's test by hand. No product code before it passes.
 
 ## Commands
 
@@ -32,7 +32,7 @@ pnpm pr:queue <n>  # queue: your own green PR; others when asked
 
 - `AGENTS.md`: project memory, the single source; `CLAUDE.md` only imports it. `docs/specs/` (`README.md`: workflow, index); `docs/handoffs/`, one per spec being built; `docs/briefs/`, from `grill-me`.
 - `docs/setup.md`: human setup ledger, with verify commands and pending live procedures. `docs/harness-plan.md`: layer plan and the owner's harness decisions.
-- `bootstrap.md` (public raw URL, path A or B); `docs/harness-bootstrap-prompt.md` (new repos' harness; retros update it). `docs/testing.md`: test tiers. `docs/models.md`: agent models. `.claude/rules/`: detail loaded by each rule's `paths:`.
+- `docs/harness-bootstrap-prompt.md`: the template's prompt. `docs/testing.md`: test tiers. `docs/models.md`: agent models. `.claude/rules/`: detail loaded by each rule's `paths:`.
 - `packages/*` join `pnpm check` with no root config change. `harness` checks the harness config; `test-utils` is shared.
 - PR conflicts: `scripts/pr-conflicts.mjs`, `scripts/conflict-autofix.mjs`, `.github/workflows/conflict-autofix.yml`. Template sync: `scripts/template-sync.mjs`, `.github/workflows/template-sync.yml` (daily), `docs/template-sync.md` (ledger, only in copies).
 

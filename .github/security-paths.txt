@@ -37,3 +37,8 @@ scripts/**
 **/Dockerfile*
 **/*compose*.yml
 **/*compose*.yaml
+
+# Email in and out, and customers' case data
+**/email/**
+**/mail/**
+**/cases/**
