@@ -43,6 +43,7 @@ Product-owner decisions that apply across layers. Spec-level decisions live in e
 | 2026-12-27 | The handoffs in `docs/handoffs/` on this date are the template's work, kept because their specs are still open.                           |
 | 2026-12-27 | Package names stay `@ai-bootstrap/*`, so template changes port cleanly.                                                                   |
 | 2026-12-27 | No template sync ledger yet, so the daily `template-sync` workflow does nothing.                                                          |
+| 2026-12-27 | The ledger, `docs/template-sync.md`, replaces the row above. Template PRs from #131 on are ported one PR at a time.                       |
 | 2026-12-27 | The README has no copy steps here, so `review-verdicts` AC-4 means that `README.md` names the sensitive-path list.                        |
 
 ## Repository facts
