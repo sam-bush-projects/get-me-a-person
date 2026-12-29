@@ -23,6 +23,10 @@ scripts/**
 # Sign-in
 **/auth/**
 
+# The app's request handling and deploy config
+packages/app/src/*.ts
+**/wrangler.jsonc
+
 # API routes
 **/api/**
 **/routes/**
