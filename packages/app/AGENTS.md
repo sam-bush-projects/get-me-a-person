@@ -28,7 +28,7 @@ ANTHROPIC_API_KEY=... pnpm --filter app samples  # real model on test/fixtures/s
 
 ## Specs
 
-- `docs/specs/email-case-loop.md` → `test/access.test.ts`, `test/worker.test.ts` (AC-1, AC-7); `test/cases.test.ts` (AC-2, AC-3), `test/pages.test.ts` (AC-17), `test/inbound.test.ts` (AC-4, AC-5, AC-20, AC-24), `test/replies.test.ts` (AC-7, AC-9), `test/samples.int.test.ts` (AC-19, live)
+- `docs/specs/email-case-loop.md` → `test/access.test.ts`, `test/worker.test.ts` (AC-1, AC-7); `test/cases.test.ts` (AC-2, AC-3), `test/pages.test.ts` (AC-17), `test/inbound.test.ts` (AC-4, AC-5, AC-20, AC-24), `test/replies.test.ts` (AC-7, AC-9), `test/samples.live.ts` (AC-19, live)
 
 ## Gotchas
 
