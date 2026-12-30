@@ -7,28 +7,29 @@ The product: a Cloudflare Worker where the owner manages support cases. Built sl
 ```sh
 pnpm --filter @ai-bootstrap/app test       # also run by pnpm check
 ANTHROPIC_API_KEY=... pnpm --filter app samples  # real model on test/fixtures/samples (AC-19)
+ANTHROPIC_API_KEY=... pnpm --filter app samples:replies  # prints its replies to read (AC-22)
 ```
 
 ## Map
 
-| Path                 | What it is                                                                                                                            |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/worker.ts`      | Worker entry. Fetches and caches the Cloudflare Access signing keys.                                                                  |
-| `src/app.ts`         | `handle()`: the mail notice, else sign-in, origin, routes.                                                                            |
-| `src/routes/`        | `cases.ts`: the case pages and actions. `inbound.ts`: the mail notice.                                                                |
-| `src/cases/`         | `domain.ts`: states, address, first email. `facts.ts`: refused numbers. `store.ts`: all SQL. `handle-email.ts`: judge, record, alert. |
-| `src/email/`         | `resend.ts`: all calls to Resend. `webhook.ts`: notice signature. `text.ts`: HTML to text. `alerts.ts`: to the owner.                 |
-| `src/ai/`            | `judge.ts`: the one call to Claude.                                                                                                   |
-| `src/auth/access.ts` | `isOwner()`, `isSameOrigin()`: the only sign-in rules.                                                                                |
-| `src/pages.ts`       | `html` (escapes every value), `page()` (headers) and the views.                                                                       |
-| `src/db.ts`          | `Db`: the few D1 calls used.                                                                                                          |
-| `migrations/`        | D1 schema.                                                                                                                            |
-| `test/helpers.ts`    | `fakeD1()` (runs the real migrations in memory), `testEnv()`, `signIn()`.                                                             |
-| `wrangler.jsonc`     | Deploy config. Setup by a human: `docs/setup.md`.                                                                                     |
+| Path                 | What it is                                                                                                                                                                  |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/worker.ts`      | Worker entry. Fetches and caches the Cloudflare Access signing keys.                                                                                                        |
+| `src/app.ts`         | `handle()`: the mail notice, else sign-in, origin, routes.                                                                                                                  |
+| `src/routes/`        | `cases.ts`: the case pages and actions. `inbound.ts`: the mail notice.                                                                                                      |
+| `src/cases/`         | `domain.ts`: states, address, first email. `facts.ts`: refused numbers. `store.ts`: all SQL. `handle-email.ts`: judge, answer, alert. `reply-check.ts`: only given details. |
+| `src/email/`         | `resend.ts`: all calls to Resend. `webhook.ts`: notice signature. `text.ts`: HTML to text. `alerts.ts`: to the owner.                                                       |
+| `src/ai/`            | `judge.ts`: the one call to Claude, person or bot. `write-reply.ts`: the answer to a bot.                                                                                   |
+| `src/auth/access.ts` | `isOwner()`, `isSameOrigin()`: the only sign-in rules.                                                                                                                      |
+| `src/pages.ts`       | `html` (escapes every value), `page()` (headers) and the views.                                                                                                             |
+| `src/db.ts`          | `Db`: the few D1 calls used.                                                                                                                                                |
+| `migrations/`        | D1 schema.                                                                                                                                                                  |
+| `test/helpers.ts`    | `fakeD1()` (runs the real migrations in memory), `testEnv()`, `signIn()`.                                                                                                   |
+| `wrangler.jsonc`     | Deploy config. Setup by a human: `docs/setup.md`.                                                                                                                           |
 
 ## Specs
 
-- `docs/specs/email-case-loop.md` → `test/access.test.ts`, `test/worker.test.ts` (AC-1, AC-7); `test/cases.test.ts` (AC-2, AC-3), `test/pages.test.ts` (AC-17), `test/inbound.test.ts` (AC-4, AC-5, AC-20, AC-24), `test/replies.test.ts` (AC-7, AC-9), `test/alerts.test.ts` (AC-25), `test/samples.live.ts` (AC-19, live)
+- `docs/specs/email-case-loop.md` → `test/access.test.ts`, `test/worker.test.ts` (AC-1, AC-7); `test/cases.test.ts` (AC-2, AC-3), `test/pages.test.ts` (AC-17), `test/inbound.test.ts` (AC-4, AC-5, AC-20, AC-24), `test/replies.test.ts` (AC-6, AC-7, AC-9), `test/reply-check.test.ts` (AC-8), `test/replies.live.ts` (AC-22, live), `test/alerts.test.ts` (AC-25), `test/samples.live.ts` (AC-19, live)
 
 ## Gotchas
 
@@ -41,6 +42,7 @@ ANTHROPIC_API_KEY=... pnpm --filter app samples  # real model on test/fixtures/s
 - Every alert goes through `alertOwner()`, which records whether it was accepted.
 - Send only after `claimDraft()` returns true. Nothing retries a `failed`, `uncertain` or `sending` email.
 - `claimDraft()` also enforces the hourly limit (`MAX_APPROVALS_PER_HOUR`). False with the email still a draft means over it: 429.
+- `isFromCompany()` is the only sender check: an email that fails it gets no reply and is no source of details.
 - Reasons stored and shown are fixed text plus a status code.
 - `worker.ts` wraps `fetch`: Workers refuse it when called as a method of another object.
 - A textarea's value needs one line break after the opening tag and no other added space.

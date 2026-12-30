@@ -84,7 +84,7 @@ Status line: the project `statusLine` replaces your own. To keep yours, set `sta
 
 ## App deployment
 
-None of these is needed until slice 11's deploy. Run `wrangler` in `packages/app`. Keep real IDs, domains and emails out of this public repo.
+None of these is needed until slice 12's deploy. Run `wrangler` in `packages/app`. Keep real IDs, domains and emails out of this public repo.
 
 | Step                       | Command (human)                                                                                                                                                                                                         | Verify                                                           | State   |
 | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- | ------- |
@@ -138,6 +138,6 @@ A spec stays `approved (… pending after merge)` until these are recorded in it
 | commit-conventions     | AC-7        | The Require `pr-title` row (above), then a draft PR with a bad title, after merge                                            | done 2026-12-26 (PR 122)                            |
 | usage-handoff          | AC-6        | Trusted local Pro or Max session, after merge. `check` is red at 1: restore it                                               | done 2026-12-26                                     |
 | retro-collect-week     | AC-5        | `pnpm retro:collect --since 2026-12-21 --until 2026-12-27 --repo sam-bush-projects/ai-bootstrap` after merge, `gh` signed in | done 2026-12-30                                     |
-| email-case-loop        | AC-18       | The app deployed and a second mailbox, after slice 11 merges                                                                 | pending                                             |
+| email-case-loop        | AC-18       | The app deployed and a second mailbox, after slice 12 merges                                                                 | pending                                             |
 | email-case-loop        | AC-19       | After slice 6: `ANTHROPIC_API_KEY=... pnpm --filter app samples`                                                             | pending                                             |
-| email-case-loop        | AC-22       | A Claude API key, after slice 8 merges                                                                                       | pending                                             |
+| email-case-loop        | AC-22       | After slice 8: `ANTHROPIC_API_KEY=... pnpm --filter app samples:replies`, then read the replies                              | pending                                             |

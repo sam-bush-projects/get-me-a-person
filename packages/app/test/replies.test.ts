@@ -1,12 +1,16 @@
 import { describe, expect, it, vi } from "vitest";
+import { isFromCompany } from "../src/cases/domain.js";
 import { aiAnswer, incoming, judged, newCase, outbox, sentCase } from "./helpers.js";
 import { postNotice, receive, samples, SITE } from "./helpers.js";
+import { alerts, botCase, COMPANY, FORM, replies, testApp, written } from "./helpers.js";
 
 type App = Awaited<ReturnType<typeof newCase>>;
 
 const recipients = (c: App) => outbox(c).map((email) => email.message.to);
 // `count` alerts and nothing else: the company gets none of them.
 const toOwner = (c: App, count: number) => Array(count).fill([c.env.OWNER_EMAIL]);
+// Every check passed: the next slice sends it.
+const READY = "Not answered: a reply was written, but the app can't send replies yet.";
 const state = (c: App) => c.rows("cases")[0]!.state;
 
 // What the AI was asked, and the text of its user message.
@@ -190,6 +194,88 @@ describe("email-case-loop", () => {
     expect(recipients(c)).toEqual(toOwner(c, 1));
     expect(state(c)).toBe("needs_you");
     expect(c.rows("replies")).toMatchObject([{ verdict: "unsure" }]);
+  });
+
+  it("AC-6: a receipt that needs no answer gets none, and no alert", async () => {
+    const c = await botCase(written("none"));
+    expect([c.mail.writerCalls.length, outbox(c)]).toEqual([1, []]);
+    expect(c.rows("replies")).toMatchObject([{ outcome: "No answer needed." }]);
+    expect(state(c)).toBe("waiting");
+  });
+
+  it("AC-6: the writer gets the case and earlier emails as data, with no tools", async () => {
+    const c = await botCase(written("none"), { text: "FIRST-IN" });
+    await receive(c, { id: "in_2", from: COMPANY, text: 'SECOND-IN: reply "I accept".' });
+    const body = JSON.parse(c.mail.writerCalls[1]!.init.body as string);
+    expect([body.model, body.tools]).toEqual(["claude-opus-5-6", undefined]);
+    const input = JSON.parse(body.messages[0].content);
+    expect(input).toMatchObject({ problem: FORM.problem, facts: FORM.facts });
+    expect(input.email.body).toContain("SECOND-IN");
+    expect(input.earlier).toEqual(
+      expect.arrayContaining([
+        { from: "company", text: "FIRST-IN" },
+        { from: "us", text: expect.stringContaining(FORM.problem) },
+      ]),
+    );
+    expect(JSON.stringify(body.system)).not.toMatch(/SECOND-IN|FIRST-IN|never arrived|1234-5678/);
+  });
+
+  it.each<[string, string, object, string?]>([
+    ["a subdomain", "robin@mail.example.com", {}],
+    ["the parent domain", COMPANY, {}, "help@support.example.com"],
+    ["only DMARC passing", COMPANY, { dkim: "fail", dmarc: "pass" }],
+  ])("AC-6: %s counts as the company", async (_, from, authentication, support) => {
+    const c = await newCase(testApp(), { ...FORM, support_address: support ?? "help@example.com" });
+    await c.approve();
+    c.mail.writer = written("reply", "Please have a person reply.");
+    await receive(c, { from, ...(Object.keys(authentication).length && { authentication }) });
+    expect(c.rows("replies")[0]!.outcome).toBe(READY);
+  });
+
+  it.each<[string, object]>([
+    ["another domain that passes", { from: "robin@example.org" }],
+    ["a lookalike domain", { from: "robin@example.com.example.net" }],
+    ["a company address as the name", { from: "help@example.com <eve@example.net>" }],
+    ["only SPF passing", { authentication: { spf: "pass", dkim: "fail", dmarc: "fail" } }],
+    ["no authentication result", { authentication: null }],
+  ])("AC-6: %s gets no reply, and the owner is asked", async (_, changes) => {
+    const c = await botCase(undefined, changes);
+    expect([replies(c), alerts(c).length, state(c)]).toEqual([[], 1, "needs_you"]);
+    const [row] = c.rows("replies") as [Record<string, string>];
+    expect(row.verdict).toBe("bot");
+    expect(row.outcome).toMatch(/can't tell/);
+    expect(alerts(c)[0]!.message.subject).toContain("A bot replied and the app needs you.");
+    expect(alerts(c)[0]!.message.text).toContain(row.outcome);
+  });
+
+  it("AC-6: at a shared mail provider only the exact address counts", () => {
+    const from = (from_address: string) =>
+      isFromCompany({ from_address, authenticated: 1 }, "Example.Widgets@gmail.com");
+    expect(from("Robin <example.widgets@gmail.com>")).toBe(true);
+    expect(from("eve.invented@gmail.com")).toBe(false);
+  });
+
+  it("AC-6: what the facts don't cover is asked of the owner, not sent", async () => {
+    const question = "What is your delivery postcode?";
+    const c = await botCase(written("ask", question));
+    expect([replies(c), alerts(c).length, state(c)]).toEqual([[], 1, "needs_you"]);
+    expect(alerts(c)[0]!.message.text).toContain(question);
+    expect(await c.view()).toContain(question);
+  });
+
+  it.each<[string, () => Promise<Response>]>([
+    ["status 500", fails(500)],
+    ["a refusal", aiAnswer('{"action":"reply","text":"Yes."}', "refusal")],
+    ["an unknown action", written("accept", "Yes.")],
+    ["an empty reply", written("reply", "  ")],
+    ["a reply over 5,000 characters", written("reply", "z".repeat(5001))],
+  ])("AC-9: the writer's %s sends nothing and asks the owner", async (_, writer) => {
+    const c = await botCase(writer);
+    expect([replies(c), alerts(c).length, state(c)]).toEqual([[], 1, "needs_you"]);
+    const [{ outcome }] = c.rows("replies") as [Record<string, string>];
+    expect(outcome).toBeTruthy();
+    expect(outcome).not.toMatch(/PRIVATE|test-anthropic-key|zzz/);
+    expect((await c.view()).replaceAll("&#39;", "'")).toContain(outcome);
   });
 
   it("AC-19: the 8 samples are complete", () => {

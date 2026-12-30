@@ -63,6 +63,7 @@ export async function fetchReceived(send: typeof fetch, apiKey: string, id: stri
     const answer = (await response.json()) as Record<string, unknown> | null;
     const { from, subject, text, html, attachments, created_at } = answer ?? {};
     if (typeof from !== "string") return null;
+    const checks = answer?.authentication as { dkim?: unknown; dmarc?: unknown } | null;
     const time = new Date(typeof created_at === "string" ? created_at : NaN).getTime();
     return {
       from_address: from,
@@ -73,6 +74,8 @@ export async function fetchReceived(send: typeof fetch, apiKey: string, id: stri
           : htmlToText(typeof html === "string" ? html : "") || NO_TEXT,
       attachments: Array.isArray(attachments) ? attachments.length : 0,
       received_at: new Date(Number.isNaN(time) ? Date.now() : time).toISOString(),
+      // SPF alone does not show that the From domain sent it.
+      authenticated: checks?.dkim === "pass" || checks?.dmarc === "pass" ? 1 : 0,
     };
   } catch {
     return null;

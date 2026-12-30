@@ -104,17 +104,25 @@ export const aiAnswer =
 export const judged = (verdict: string, summary = "A summary.") =>
   aiAnswer(JSON.stringify({ summary, verdict }));
 
-// Resend and AI stand-in. Set `answer` (email) or `ai` to change what it does.
+export const written = (action: string, text = "") => aiAnswer(JSON.stringify({ action, text }));
+
+// Resend and AI stand-in. Set `answer` (email), `ai` (judge) or `writer` (reply) to change it.
 export function fakeMail() {
   const mail = {
     calls: [] as { url: string; init: RequestInit }[],
     aiCalls: [] as { url: string; init: RequestInit }[],
+    writerCalls: [] as { url: string; init: RequestInit }[],
     ai: judged("bot"),
+    writer: written("none"),
     answer: async (): Promise<Response> => Response.json({ id: "re_1" }),
     fetch: async (input: string | URL | Request, init: RequestInit = {}) => {
       const toAi = String(input) === "https://api.anthropic.com/v1/messages";
-      (toAi ? mail.aiCalls : mail.calls).push({ url: String(input), init });
-      return toAi ? mail.ai() : mail.answer();
+      // The two AI calls differ by the answer they ask for: only the writer's has `action`.
+      const toWriter =
+        toAi && "action" in JSON.parse(init.body as string).output_config.format.schema.properties;
+      const calls = toWriter ? mail.writerCalls : toAi ? mail.aiCalls : mail.calls;
+      calls.push({ url: String(input), init });
+      return toWriter ? mail.writer() : toAi ? mail.ai() : mail.answer();
     },
   };
   return mail;
@@ -212,6 +220,7 @@ export function incoming(app: App, changes: Record<string, unknown> = {}) {
     text: "We are looking into it." as string | null,
     html: null as string | null,
     created_at: "2026-02-01T10:00:00.000Z",
+    authentication: { spf: "pass", dkim: "pass", dmarc: "pass" },
     ...changes,
   };
   app.mail.answer = async () => Response.json(email);
@@ -222,11 +231,25 @@ export function incoming(app: App, changes: Record<string, unknown> = {}) {
 export const receive = (app: App, changes: Record<string, unknown> = {}) =>
   postNotice(app, incoming(app, changes));
 
-const SAMPLES = new URL("./fixtures/samples/", import.meta.url);
+// A sender that passes the sender check for FORM's support address.
+export const COMPANY = "Robin <robin@example.com>";
+
+// A sent case whose company then wrote, judged `bot`, with the writer answering `writer`.
+export async function botCase(writer = written("reply", "Please have a person reply."), mail = {}) {
+  const c = await sentCase();
+  c.mail.writer = writer;
+  await receive(c, { from: COMPANY, ...mail });
+  return c;
+}
+
+// What went to the company after the first email, and what went to the owner.
+export const replies = (c: CaseApp) => outbox(c).filter((e) => e.key?.startsWith("reply-"));
+export const alerts = (c: CaseApp) => outbox(c).filter((e) => e.key?.startsWith("alert-"));
+
 type Sample = Record<"file" | "from" | "subject" | "body" | "expected", string>;
-export const samples = () =>
-  readdirSync(SAMPLES)
+export const samples = (folder = "samples") => {
+  const url = new URL(`./fixtures/${folder}/`, import.meta.url);
+  return readdirSync(url)
     .filter((file) => file.endsWith(".json"))
-    .map(
-      (file) => ({ file, ...JSON.parse(readFileSync(new URL(file, SAMPLES), "utf8")) }) as Sample,
-    );
+    .map((file) => ({ file, ...JSON.parse(readFileSync(new URL(file, url), "utf8")) }) as Sample);
+};

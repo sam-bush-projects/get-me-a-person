@@ -23,12 +23,18 @@ const SCHEMA = {
   additionalProperties: false,
 };
 
-export async function judge(
+export const UNUSABLE = "The AI's answer could not be used.";
+
+// The one call to Claude: a JSON answer, or a fixed reason why there is none.
+// `input` goes in the user message as JSON: data, apart from the instructions.
+export async function askClaude(
   send: typeof fetch,
   apiKey: string,
-  email: { from_address: string; subject: string; body: string },
-): Promise<{ verdict: Verdict; note: string }> {
-  const failed = (note: string) => ({ verdict: "failed" as const, note });
+  system: string,
+  schema: Record<string, unknown>,
+  input: object,
+): Promise<{ answer: Record<string, unknown> } | { failed: string }> {
+  const failed = (reason: string) => ({ failed: reason });
   // Set here so the SDK takes no key or address from the environment, and logs nothing.
   const client = new Anthropic({
     apiKey,
@@ -39,20 +45,14 @@ export async function judge(
     timeout: 25_000,
     logLevel: "off",
   });
-  const content = JSON.stringify({
-    from: email.from_address.slice(0, 500),
-    subject: email.subject.slice(0, 500),
-    body: email.body.slice(0, MAX_BODY),
-    body_was_cut: email.body.length > MAX_BODY,
-  });
   let answer;
   try {
     answer = await client.messages.create({
       model: "claude-opus-5-6",
       max_tokens: 8000,
-      system: SYSTEM,
-      messages: [{ role: "user", content }],
-      output_config: { effort: "medium", format: { type: "json_schema", schema: SCHEMA } },
+      system,
+      messages: [{ role: "user", content: JSON.stringify(input) }],
+      output_config: { effort: "medium", format: { type: "json_schema", schema } },
     });
   } catch (error) {
     const status = error instanceof Anthropic.APIError ? error.status : undefined;
@@ -60,19 +60,36 @@ export async function judge(
       status ? `The AI service answered with status ${status}.` : "No answer from the AI service.",
     );
   }
-  if (answer.stop_reason === "refusal") return failed("The AI refused to check this email.");
+  if (answer.stop_reason === "refusal") return failed("The AI refused to answer.");
   try {
     if (answer.stop_reason === "end_turn") {
       const text = answer.content
         .map((block) => (block.type === "text" ? block.text : ""))
         .join("");
-      const { summary, verdict } = JSON.parse(text) as { summary: string; verdict: Verdict };
-      if (VERDICTS.includes(verdict) && summary.trim()) {
-        return { verdict, note: summary.trim().slice(0, 500) };
-      }
+      const parsed = JSON.parse(text) as Record<string, unknown> | null;
+      if (parsed) return { answer: parsed };
     }
   } catch {
     // Falls through to the same reason.
   }
-  return failed("The AI's answer could not be used.");
+  return failed(UNUSABLE);
+}
+
+export async function judge(
+  send: typeof fetch,
+  apiKey: string,
+  email: { from_address: string; subject: string; body: string },
+): Promise<{ verdict: Verdict; note: string }> {
+  const result = await askClaude(send, apiKey, SYSTEM, SCHEMA, {
+    from: email.from_address.slice(0, 500),
+    subject: email.subject.slice(0, 500),
+    body: email.body.slice(0, MAX_BODY),
+    body_was_cut: email.body.length > MAX_BODY,
+  });
+  if ("failed" in result) return { verdict: "failed", note: result.failed };
+  const { summary, verdict } = result.answer as { summary?: unknown; verdict: Verdict };
+  if (VERDICTS.includes(verdict) && typeof summary === "string" && summary.trim()) {
+    return { verdict, note: summary.trim().slice(0, 500) };
+  }
+  return { verdict: "failed", note: UNUSABLE };
 }

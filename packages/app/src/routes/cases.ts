@@ -1,13 +1,11 @@
 import type { Env } from "../app.js";
-import { canGoOn, caseAddress, firstEmail, withAssistantLine } from "../cases/domain.js";
+import { canGoOn, caseAddress, firstEmail } from "../cases/domain.js";
+import { isPlainAddress, withAssistantLine } from "../cases/domain.js";
 import { hasForbiddenNumber } from "../cases/facts.js";
 import * as store from "../cases/store.js";
 import { alertOwner } from "../email/alerts.js";
 import { sendEmail } from "../email/resend.js";
 import { casePage, homePage, html, newCasePage, page } from "../pages.js";
-
-// Exactly one plain address: no name, list or line break.
-const ADDRESS = /^[^\s@<>(),;:"[\]\\]+@[^\s@<>(),;:"[\]\\]+\.[^\s@<>(),;:"[\]\\]+$/;
 
 async function readForm(request: Request) {
   const form = await request.formData().catch(() => new FormData());
@@ -40,7 +38,7 @@ async function create(request: Request, env: Env) {
   const support_address = field("support_address");
   const problem = field("problem");
   const facts = field("facts");
-  if (!company || !problem || !ADDRESS.test(support_address)) {
+  if (!company || !problem || !isPlainAddress(support_address)) {
     return refused("Give a company, one plain support email address and the problem.");
   }
   if (hasForbiddenNumber(`${problem}\n${facts}`)) return refused(NUMBER);
