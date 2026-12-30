@@ -124,7 +124,8 @@ function replyView(reply: Reply) {
     <p>Subject: ${reply.subject}</p>
     <p>${reply.verdict ? `Checked: ${reply.verdict}. ${reply.note}` : "Not checked."}</p>
     <p>${box(reply.body, html`readonly`)}</p>
-    ${attachmentNote(reply.attachments)}`;
+    ${attachmentNote(reply.attachments)}
+    <p>${reply.outcome ?? ""}</p>`;
 }
 
 function goOnButton(c: Case, email: Email) {

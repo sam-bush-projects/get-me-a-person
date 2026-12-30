@@ -24,6 +24,37 @@ export function canGoOn(state: CaseState, firstEmail: EmailState) {
   return state === "needs_you" && (firstEmail === "sent" || firstEmail === "uncertain");
 }
 
+// Exactly one plain address: no name, list or line break. The length cap bounds the backtracking.
+const ADDRESS = /^[^\s@<>(),;:"[\]\\]+@[^\s@<>(),;:"[\]\\]+\.[^\s@<>(),;:"[\]\\]+$/;
+
+export const isPlainAddress = (text: string) => text.length <= 254 && ADDRESS.test(text);
+
+// The address of a From line: the `<...>` it ends with, or the whole text. Null if not one.
+export function senderAddress(from: string) {
+  const text = from.trim();
+  const open = text.lastIndexOf("<");
+  const address = open >= 0 && text.endsWith(">") ? text.slice(open + 1, -1) : text;
+  return isPlainAddress(address) ? address : null;
+}
+
+// Anyone can have an address at these, so the domain says nothing.
+const SHARED =
+  /^(gmail|googlemail|outlook|hotmail|live|msn|yahoo|ymail|icloud|me|mac|aol|gmx|proton|protonmail)\.(com|net|[a-z]{2}|com?\.[a-z]{2})$/;
+
+// The sender check: may the app answer this email by itself, and trust its details?
+export function isFromCompany(
+  reply: { from_address: string; authenticated: number },
+  supportAddress: string,
+) {
+  const sender = senderAddress(reply.from_address)?.toLowerCase();
+  if (!reply.authenticated || !sender) return false;
+  const support = supportAddress.toLowerCase();
+  const domain = (address: string) => address.slice(address.lastIndexOf("@") + 1);
+  const [theirs, ours] = [domain(sender), domain(support)];
+  if (SHARED.test(ours)) return sender === support;
+  return theirs === ours || theirs.endsWith(`.${ours}`) || ours.endsWith(`.${theirs}`);
+}
+
 // The random part is how incoming mail finds its case, so it must not be guessable.
 export function caseAddress(domain: string) {
   const random = crypto.getRandomValues(new Uint8Array(16));

@@ -33,11 +33,13 @@ export interface Reply {
   body: string;
   attachments: number;
   received_at: string;
+  authenticated: number;
+  outcome: string | null;
   verdict: Verdict | null;
   note: string | null;
 }
 
-export type NewReply = Omit<Reply, "verdict" | "note">;
+export type NewReply = Omit<Reply, "verdict" | "note" | "outcome">;
 
 export async function listCases(db: Db) {
   const query = "SELECT id, company, state FROM cases ORDER BY created_at DESC";
@@ -138,8 +140,8 @@ export async function addReply(db: Db, caseIds: string[], r: NewReply) {
   const { results } = await db
     .prepare(
       `INSERT INTO replies
-        (case_id, email_id, from_address, subject, body, attachments, received_at)
-        SELECT value, ?, ?, ?, ?, ?, ? FROM json_each(?) WHERE true
+        (case_id, email_id, from_address, subject, body, attachments, received_at, authenticated)
+        SELECT value, ?, ?, ?, ?, ?, ?, ? FROM json_each(?) WHERE true
         ON CONFLICT DO NOTHING RETURNING case_id`,
     )
     .bind(
@@ -149,6 +151,7 @@ export async function addReply(db: Db, caseIds: string[], r: NewReply) {
       r.body,
       r.attachments,
       r.received_at,
+      r.authenticated,
       JSON.stringify(caseIds),
     )
     .all();
@@ -172,6 +175,23 @@ export async function recordVerdict(
   if (state) {
     const query = "UPDATE cases SET state = ? WHERE id = ? AND state != 'person'";
     statements.push(db.prepare(query).bind(state, caseId));
+  }
+  await db.batch(statements);
+}
+
+// What became of a `bot` email, and with `needsOwner` also the case: never over `person`.
+export async function recordOutcome(
+  db: Db,
+  caseId: string,
+  emailId: string,
+  outcome: string,
+  needsOwner: boolean,
+) {
+  const query = "UPDATE replies SET outcome = ? WHERE case_id = ? AND email_id = ?";
+  const statements = [db.prepare(query).bind(outcome, caseId, emailId)];
+  if (needsOwner) {
+    const update = "UPDATE cases SET state = 'needs_you' WHERE id = ? AND state != 'person'";
+    statements.push(db.prepare(update).bind(caseId));
   }
   await db.batch(statements);
 }
