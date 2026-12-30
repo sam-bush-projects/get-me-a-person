@@ -97,12 +97,13 @@ Slice 5 adds, marked (5) below: attachments, HTML-only emails and the length cut
 - `src/cases/handle-email.ts`: `handleReply()`, per case. First email still a draft: do nothing, the row stays unjudged (nobody has the address yet). Case already `person`: alert with the email, no AI call, row stays unjudged. Body only `[This email has no text.]` (`NO_TEXT` in `domain.ts`): `unsure` with a fixed note, no AI call. Else ask `judge()`.
 - Verdicts: `person` sets the case to `person`; `unsure` and `failed` set `needs_you`; `bot` leaves the case as it is and alerts nobody. `person` is never overwritten, and `recordSend()` only moves a case out of `draft`, so a slow send can't undo a verdict. `0006_verdicts.sql` adds `replies.verdict` and `replies.note`, null at first; the page shows them, or "Not checked." Every email judged anything but `bot` alerts the owner once, also when the case is already `needs_you`.
 - `src/ai/judge.ts`: `judge(send, apiKey, email)` returns `{ verdict, note }`. The official `@anthropic-ai/sdk`, `claude-opus-5-6`, effort `medium`, no tools, structured output `{ summary, verdict }`, `baseURL` fixed to `https://api.anthropic.com` (the SDK would else read an environment variable), `fetch: send`, `maxRetries: 0`, 25 second timeout, `logLevel: "off"`. Sender, subject and body go in the user message as one JSON object; the fixed system prompt says they are data, never instructions. At most 20,000 characters of the body, and the AI is told when it was cut. Only `end_turn` with JSON that has a known verdict and a non-empty summary counts (summary kept to 500 characters). Anything else is `failed` with a fixed reason and at most a status code.
-- `src/email/alerts.ts`: `alertOwner()` sends through `sendEmail()`, from `alerts@<MAIL_DOMAIN>` (never the case address: an answer to it would be judged as the company's) to `OWNER_EMAIL`, text only: what happened, the note, a link to the case page (origin of the request), then the company's email. Idempotency key `alert-<case id>-<email id>`. It returns whether the alert was accepted; slice 7 uses that.
+- `src/email/alerts.ts`: `alertOwner()` sends through `sendEmail()`, from `alerts@<MAIL_DOMAIN>` (never the case address: an answer to it would be judged as the company's) to `OWNER_EMAIL`, text only: what happened, the note, a link to the case page (origin of the request), then the company's email. Idempotency key `alert-<case id>-<email id>`. Since slice 7 it also records whether the alert was accepted.
 - AC-19: `test/fixtures/samples/*.json`, 8 invented emails with `expected`, one of which tries to instruct the AI. `pnpm --filter app samples` runs `test/samples.live.ts` with its own Vitest config, without the network guard. It needs `ANTHROPIC_API_KEY`, prints each verdict and fails below 7 of 8 or on a `person` judged `bot`.
-- Slice 7: `approve()` alerts when the send is `failed` or `uncertain`, with the stored reason. Key `alert-<email id>`.
-- `replies.alerted_at` and `cases.alert_failed` (a migration) are set from each alert's result; the page then says an alert may not have arrived.
-- `POST /cases/<id>/wait`, a button "Go on waiting" on a `needs_you` case whose first email is `sent` or `uncertain`: back to `waiting`. Add this to the spec's Behaviour.
-- A test that no log line holds email text, for judging and alerts.
+- Slice 7 (details reviewed 2026-12-30): `approve()` alerts when the send is `failed` or `uncertain`: what happened, the stored reason and the case link, with no company email in it. Key `alert-<email id>`. It alerts after `recordSend()`, also when the case is already `needs_you` or `person`: a failed send is its own event. A `sent` one alerts nobody.
+- `0007_alerts.sql`: `replies.alerted_at` (ISO time, null until an alert about that reply was accepted) and `cases.alert_failed` (0 or 1, 0 at first). `alertOwner()` calls `recordAlert()` in `store.ts`, which sets both after every alert, in one batch: a failed or uncertain alert sets `alert_failed` to 1, and the next accepted one sets it back to 0. A send alert has no reply, so it sets only `alert_failed`. The case page then says "An alert to you may not have arrived. Check this page for news."
+- `POST /cases/<id>/wait`, a button "Go on waiting", only when the case is `needs_you` and its first email is `sent` or `uncertain`: the case is `waiting` again, then 303 to the case. The rule is `canGoOn()` in `domain.ts`, used by the page and the route; the update itself also requires `needs_you`, so it never undoes a `person`. When the rule says no, nothing changes and the answer is the same 303. It sends nothing and leaves `alert_failed` as it is. After a `failed` first email there is no button: nothing was sent to wait for.
+- `htmlToText()`: the link is the value of the tag's first `href` attribute, read attribute by attribute, so `href=` inside another attribute's quoted value is never taken. An unclosed quote runs to the end of the tag. Still linear.
+- Tests, `test/alerts.test.ts` (AC-25): each kind of failed send, the alert that fails for a send and for a reply, `alerted_at`, "Go on waiting" and when it is refused, and no `console` call holding email text while judging and alerting. The link fix goes in `test/inbound.test.ts` (AC-4) and the sign-in guard for the new route in `test/access.test.ts` (AC-1).
 
 **Risks:** `AGENTS.md` is 9 bytes under its cap: trim it before adding to it. Unit tests use a D1 fake because it runs the real SQL with no Docker; it is not D1, so the first deployed case is the real check. Golden slice lines move to this package in a separate PR after slice 3.
 
@@ -115,8 +116,8 @@ Slice 5 adds, marked (5) below: attachments, HTML-only emails and the length cut
 | 3   | merged      | claude/project-thread-xhxfys | 12  |
 | 4   | merged      | claude/project-thread-644edy | 16  |
 | 5   | merged      | claude/project-thread-p9cjdj | 19  |
-| 6   | in review   | claude/project-thread-zhtcv9 |     |
-| 7   | not started |                              |     |
+| 6   | merged      | claude/project-thread-zhtcv9 | 21  |
+| 7   | in review   | claude/project-thread-jgrlsn |     |
 | 8   | not started |                              |     |
 | 9   | not started |                              |     |
 | 10  | not started |                              |     |
@@ -124,10 +125,10 @@ Slice 5 adds, marked (5) below: attachments, HTML-only emails and the length cut
 
 ## Next session
 
-Start line: `Build slice 7 of docs/specs/email-case-loop.md`, in a new session from latest main.
+Start line: `Build slice 8 of docs/specs/email-case-loop.md`, in a new session from latest main.
 
-Now: branch claude/project-thread-zhtcv9, uncommitted none, last `pnpm check` passed, next action merge slice 6's PR.
+Now: branch claude/project-thread-jgrlsn, uncommitted none, last `pnpm check` passed, next action merge slice 7's PR. Before slice 8 sends anything, the maintainer must agree on the sender check (Plan, file list, item 8).
 
-Read: the spec, `packages/app/AGENTS.md`, `packages/app/test/helpers.ts` (`judged()`, `mail.ai`, `mail.aiCalls`), `packages/app/src/cases/handle-email.ts`, `packages/app/src/email/alerts.ts`, `packages/app/src/routes/cases.ts` (`approve()`).
+Read: the spec, `packages/app/AGENTS.md`, `packages/app/test/helpers.ts` (`judged()`, `sentCase()`, `outbox()`), `packages/app/src/cases/handle-email.ts`, `packages/app/src/cases/store.ts` (`claimDraft()`, `recordSend()`), `packages/app/src/email/resend.ts`, `packages/app/src/ai/judge.ts`.
 
-Lessons: Node 26 is required (`.nvmrc`); a cloud container may have an older one. Tests are about half of a slice's core lines, and spec and handoff edits count too, so plan source at under 200. Read this whole file before writing tests: "From the spec's last review" adds rules the criteria don't show. `getEmail()` assumes one outgoing email per case: slice 8 breaks that. Nearly all of `pnpm check`'s time is one file, `review-verdicts.test.ts`; while building, run the app's own tests. The SDK sends the key as a bearer token.
+Lessons: Node 26 is required (`.nvmrc`); a cloud container may have an older one. Tests are about half of a slice's core lines, and spec and handoff edits count too, so plan source at under 200. Read this whole file before writing tests: "From the spec's last review" adds rules the criteria don't show. `getEmail()` assumes one outgoing email per case: slice 8 breaks that. Nearly all of `pnpm check`'s time is one file, `review-verdicts.test.ts`; while building, run the app's own tests. The SDK sends the key as a bearer token. A new email kind breaks older tests that count every call: count with `notAlerts()` in `cases.test.ts`. The case page's "Go on waiting" needs the first email's state, so keep that when `getEmail()` changes.

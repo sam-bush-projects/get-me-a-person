@@ -1,26 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
-import { aiAnswer, incoming, judged, newCase } from "./helpers.js";
+import { aiAnswer, incoming, judged, newCase, outbox, sentCase } from "./helpers.js";
 import { postNotice, receive, samples, SITE } from "./helpers.js";
 
 type App = Awaited<ReturnType<typeof newCase>>;
 
-// A case whose first email is sent, with the AI set to `ai`.
-async function sentCase(ai = judged("bot")) {
-  const c = await newCase();
-  await c.approve();
-  c.mail.ai = ai;
-  return c;
-}
-
-// Every email posted after the approved first one.
-const outbox = (c: App) =>
-  c.mail.calls
-    .filter((call) => call.init.method === "POST")
-    .slice(1)
-    .map(({ init }) => ({
-      key: new Headers(init.headers).get("Idempotency-Key"),
-      message: JSON.parse(init.body as string) as Record<string, string>,
-    }));
 const recipients = (c: App) => outbox(c).map((email) => email.message.to);
 // `count` alerts and nothing else: the company gets none of them.
 const toOwner = (c: App, count: number) => Array(count).fill([c.env.OWNER_EMAIL]);

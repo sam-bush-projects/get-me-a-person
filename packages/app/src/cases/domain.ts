@@ -19,6 +19,11 @@ export function afterVerdict(verdict: Verdict): CaseState | null {
   return verdict === "person" ? "person" : "needs_you";
 }
 
+// "Go on waiting": only if there is something to wait for.
+export function canGoOn(state: CaseState, firstEmail: EmailState) {
+  return state === "needs_you" && (firstEmail === "sent" || firstEmail === "uncertain");
+}
+
 // The random part is how incoming mail finds its case, so it must not be guessable.
 export function caseAddress(domain: string) {
   const random = crypto.getRandomValues(new Uint8Array(16));
