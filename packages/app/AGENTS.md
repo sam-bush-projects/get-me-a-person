@@ -46,7 +46,7 @@ ANTHROPIC_API_KEY=... pnpm --filter app samples:replies  # prints its replies to
 - `claimReply()` enforces the daily limit (`MAX_SENDS_PER_DAY`), which never stops the owner. Automatic replies don't count towards the hourly one.
 - Reasons stored and shown are fixed text plus a status code. The AI's question is in `questions`, never in an outcome.
 - A case has at most one open question (`questions.answer` is null), only while it is `needs_you` or `person`. `askQuestion()` replaces it; `goOn()`, and any other email that needs the owner, deletes it.
-- Go on after an answer only when `claimAnswer()` returns true.
+- Go on after an answer only when `claimAnswer()` returns true. `answerQuestion()` then takes the last bot email held behind the question, found by its stored `HELD` outcome: don't change that text.
 - A case gets at most `MAX_REPLIES_PER_CASE` automatic replies: `answerBot()` and `claimReply()` both check.
 - A second alert about one email needs its own idempotency key (`questionId` in `alertOwner()`).
 - `worker.ts` wraps `fetch`: Workers refuse it when called as a method of another object.

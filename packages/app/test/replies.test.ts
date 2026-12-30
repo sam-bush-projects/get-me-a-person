@@ -248,6 +248,30 @@ describe("email-case-loop", () => {
     expect(JSON.stringify(body.system)).not.toMatch(/SECOND-IN|FIRST-IN|never arrived|1234-5678/);
   });
 
+  it("AC-6: the writer gets earlier emails oldest first, without a failed one of ours", async () => {
+    const c = await sentCase();
+    c.mail.writer = written("reply", "Please have a person reply.");
+    const body = incoming(c, { from: COMPANY, text: "FIRST-IN", created_at: "2030-01-01" });
+    const fetched = c.mail.answer;
+    let calls = 0; // the fetch of their email, then our reply, which is refused
+    c.mail.answer = async () => (++calls === 2 ? Response.json({}, { status: 422 }) : fetched());
+    await postNotice(c, body);
+    await c.post(`${c.path}/wait`, {});
+    await receive(c, { id: "in_2", from: COMPANY, created_at: "2030-01-02" });
+    const sent = JSON.parse(c.mail.writerCalls[1]!.init.body as string);
+    expect(JSON.parse(sent.messages[0].content).earlier).toEqual([
+      { from: "us", text: c.draft },
+      { from: "company", text: "FIRST-IN" },
+    ]);
+  });
+
+  it("AC-6: without a usable message id the reply has no thread headers", async () => {
+    const headers = { references: "<a@example.com>" };
+    const c = await botCase(undefined, { message_id: "junk", headers });
+    expect(replies(c)).toHaveLength(1);
+    expect(replies(c)[0]!.message.headers).toBeUndefined();
+  });
+
   it.each<[string, string, object, string?]>([
     ["a subdomain", "robin@mail.example.com", {}],
     ["the parent domain", COMPANY, {}, "help@support.example.com"],
@@ -266,6 +290,7 @@ describe("email-case-loop", () => {
     ["a lookalike domain", { from: "robin@example.com.example.net" }],
     ["a company address as the name", { from: "help@example.com <eve@example.net>" }],
     ["two sender addresses", { from: "eve@example.net, <robin@example.com>" }],
+    ["an escaped quote in the name", { from: '"Robin \\"" <robin@example.com>' }],
     ["only SPF passing", { authentication: { spf: "pass", dkim: "fail", dmarc: "fail" } }],
     ["no authentication result", { authentication: null }],
   ])("AC-6: %s gets no reply, and the owner is asked", async (_, changes) => {

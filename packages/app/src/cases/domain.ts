@@ -35,8 +35,8 @@ export const isPlainAddress = (text: string) => text.length <= 254 && ADDRESS.te
 // The address of a From line: the `<...>` it ends with, or the whole text. Null if not one.
 export function senderAddress(from: string) {
   const text = from.trim();
-  // Two addresses: no telling which one was checked.
-  if (text.replace(/"[^"]*"/g, "").split("@").length > 2) return null;
+  // Two addresses: no telling which one was checked. A backslash can hide a quote.
+  if (text.includes("\\") || text.replace(/"[^"]*"/g, "").split("@").length > 2) return null;
   const open = text.lastIndexOf("<");
   const address = open >= 0 && text.endsWith(">") ? text.slice(open + 1, -1) : text;
   return isPlainAddress(address) ? address : null;

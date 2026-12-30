@@ -17,6 +17,8 @@ import {
 import { unknownDetails } from "./reply-check.js";
 import * as store from "./store.js";
 
+// A bot email that came while the case needed the owner.
+const HELD = "Not answered: the case needs you.";
 const NEEDS_YOU = "A bot replied and the app needs you.";
 const HAPPENED = {
   bot: NEEDS_YOU,
@@ -56,7 +58,7 @@ export async function handleReply(
   if (why) await alert(NEEDS_YOU, why);
 }
 
-// Answers the email a question was about, after claimAnswer().
+// After claimAnswer(): answers the email the question was about, or the last one held since.
 export async function answerQuestion(
   env: Env,
   send: typeof fetch,
@@ -67,7 +69,14 @@ export async function answerQuestion(
   const c = (await store.getCase(env.DB, caseId))!;
   const question = (await store.listQuestions(env.DB, caseId)).find((q) => q.id === questionId)!;
   const replies = await store.listReplies(env.DB, caseId);
-  const reply = replies.find((r) => r.email_id === question.email_id)!;
+  const asked = replies.find((r) => r.email_id === question.email_id)!;
+  const held = replies.filter((r) => r.outcome === HELD && r.received_at >= asked.received_at);
+  const reply = held.at(-1) ?? asked;
+  if (reply !== asked) {
+    // No outcome until it is handled, so it is found if handling stops.
+    await store.recordOutcome(env.DB, caseId, reply.email_id, null);
+    await store.recordOutcome(env.DB, caseId, asked.email_id, "Taken up with a later email.");
+  }
   const why = await answerBot(env, send, origin, c, reply);
   if (!why) return;
   const link = `${origin}/cases/${caseId}`;
@@ -135,7 +144,7 @@ async function answerBot(
     // The case may have changed while the AI wrote. The owner already knows why.
     const { state } = (await store.getCase(env.DB, c.id))!;
     if (state === "person") return record("Not answered: a person replied.");
-    if (state === "needs_you") return record("Not answered: the case needs you.");
+    if (state === "needs_you") return record(HELD);
     const sent = (await store.listAnswers(env.DB, c.id)).length;
     if (sent >= MAX_REPLIES_PER_CASE) return askOwner(STUCK);
     return askOwner("Not answered: the daily limit of emails was reached.");

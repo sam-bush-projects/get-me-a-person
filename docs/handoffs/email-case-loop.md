@@ -132,11 +132,11 @@ It changes more than 4 source files because one question crosses the whole flow:
 - `askQuestion(db, caseId, emailId, question)` in `store.ts`, one batch: delete the case's open question, insert this one, set `needs_you` (never over `person`). A `bot` email's outcome is then "Asked you.", so a question is never an outcome. An `unsure` email always asks the fixed `UNSURE_QUESTION` (`domain.ts`): "If a person wrote this, answer them yourself. If not, give any detail the app may use in its answer." The alert's note is the AI's summary and then the question.
 - `POST /cases/<id>/answer`, fields `question` (its id) and `answer`. Empty: 400. `hasForbiddenNumber()` on the problem, the facts so far and the answer, on lines of their own: 400, nothing saved. The form, on the case page above "Go on waiting", shows only for an open question while the case is `needs_you`. It says never to enter a password.
 - `claimAnswer()`, one batch: (1) the case, if it is `needs_you` and the question is its open one: the answer is added to `facts` on a new line, and the state is `waiting`; (2) its reply: `verdict` `bot`, `outcome` null, so slice 11 finds it if handling stops; (3) the question's `answer`. 2 and 3 run only if the question is open and the case now `waiting`. True when 1 changed a row: only one caller goes on. False: if the question has an answer (sent twice), 303 to the case; else 409, "This question is no longer open. Nothing was saved."
-- Going on is `answerQuestion()` in `handle-email.ts`: read the case and the reply again, run `answerBot()`, alert if the owner is needed again. The idempotency key of that alert ends in the question's id: Resend refuses a used key with another text. The writer also gets `answered`, a list of `{ question, answer }`, since "yes" alone says nothing. Questions are no source for the reply check; the answers are, through `facts`.
+- Going on is `answerQuestion()` in `handle-email.ts`: read the case and the reply again, take the last bot email held behind the question if there is one (the asked one then records "Taken up with a later email.", and the held one has no outcome until it is handled), run `answerBot()`, alert if the owner is needed again. The idempotency key of that alert ends in the question's id: Resend refuses a used key with another text. The writer also gets `answered`, a list of `{ question, answer }`, since "yes" alone says nothing. Questions are no source for the reply check; the answers are, through `facts`.
 - `goOn()` also deletes the open question, in one batch. So do `recordVerdict()` and `recordOutcome()` when they need the owner: an old question must not hide a newer problem.
 - AC-12: `MAX_REPLIES_PER_CASE` is 6, every `emails` row with `answers` counts. `answerBot()` checks it first, before the writer, and `claimReply()` counts it in its statement. The outcome and the alert's note: "This case is stuck: the app sent 6 replies and no person answered." The state is `needs_you`; slice 11 decides if it needs a `stuck` state.
 - AC-23: `judge()` also returns `ownAddress`, from a required boolean `own_address` in its schema (anything but `true` is false). It is asked there and not of the writer, since a person can say it too. Then, whatever the verdict but `failed`: outcome `OWN_ADDRESS`, no writer, no question, one alert. The state follows the verdict, and `needs_you` for a `bot`. `ownAddressMessage(c)` in `domain.ts` is fixed text from the problem and the facts, for the owner to send to the support address (never to the email's sender, who may be forged). It is in the alert and on the page, computed and not stored.
-- Slice 9's follow-ups are their own PR, as unrelated fixes: `senderAddress()` returns null when the text has a backslash (an escaped quote can hide a second address), and AC-6 tests for the order of `earlier`, its filter for failed emails, and no usable message id.
+- Follow-ups in their own PR, after slice 10's: the held email above; `senderAddress()` returns null when the text has a backslash (an escaped quote can hide a second address), and AC-6 tests for the order of `earlier`, its filter for failed emails, and no usable message id.
 - Tests: `test/questions.test.ts` (AC-10, AC-23), `test/facts.test.ts` (AC-11), `test/replies-limit.test.ts` (AC-12; and AC-21, two replies competing for the last place), `test/access.test.ts` (AC-1, the new route). `judged(verdict, summary, own_address = false)` in `helpers.ts`, with `questionId()` and `answer()`.
 
 **Risks:** `AGENTS.md` is 9 bytes under its cap: trim it before adding to it. Unit tests use a D1 fake because it runs the real SQL with no Docker; it is not D1, so the first deployed case is the real check. Golden slice lines move to this package in a separate PR after slice 3.
@@ -154,7 +154,7 @@ It changes more than 4 source files because one question crosses the whole flow:
 | 7   | merged      | claude/project-thread-jgrlsn | 22  |
 | 8   | merged      | claude/project-thread-df8zkc | 25  |
 | 9   | merged      | claude/project-thread-cr5bah | 26  |
-| 10  | in review   | claude/project-thread-17n9mv |     |
+| 10  | merged      | claude/project-thread-17n9mv | 27  |
 | 11  | not started |                              |     |
 | 12  | not started |                              |     |
 
@@ -162,9 +162,9 @@ It changes more than 4 source files because one question crosses the whole flow:
 
 Start line: `Build slice 11 of docs/specs/email-case-loop.md`, in a new session from latest main.
 
-Now: branch claude/project-thread-17n9mv, uncommitted none, last `pnpm check` passed, next action merge slice 10's PR, then a small PR with slice 9's follow-ups (Plan, slice 10). Open: the maintainer has not confirmed the sender check (spec, Behaviour) or the "Go on waiting" button (spec, Decisions). Neither blocks slice 11; get the answer before the first real case (slice 12).
+Now: branch claude/project-thread-17n9mv, uncommitted none, last `pnpm check` passed, next action merge the PR with slices 9 and 10's follow-ups, then build slice 11. Open: the maintainer has not confirmed the sender check (spec, Behaviour) or the "Go on waiting" button (spec, Decisions). Neither blocks slice 11; get the answer before the first real case (slice 12).
 
-Slices 11 and 12 have only a one-line plan. Plan each in detail first, and review it as the main session. Slice 12 also needs a way to `person` from an `unsure` email that a person did write, and must delete `questions`.
+Slices 11 and 12 have only a one-line plan. Plan each in detail first, and review it as the main session. Slice 12 also needs a way to `person` from an `unsure` email that a person did write, and must delete `questions`. No live sample has a company that wants the owner's own address (AC-23).
 
 Read: the spec, `packages/app/AGENTS.md`, `packages/app/test/helpers.ts`, `packages/app/src/cases/handle-email.ts`, `packages/app/src/cases/store.ts`, `packages/app/src/cases/deliver.ts`.
 
