@@ -1,6 +1,14 @@
 import type { Env } from "../app.js";
 import { deliver } from "../cases/deliver.js";
-import { canGoOn, caseAddress, firstEmail, isPlainAddress } from "../cases/domain.js";
+import {
+  canGoOn,
+  caseAddress,
+  firstEmail,
+  isPlainAddress,
+  namesAddress,
+  takeOverDraft,
+  threadHeaders,
+} from "../cases/domain.js";
 import { hasForbiddenNumber } from "../cases/facts.js";
 import { answerQuestion } from "../cases/handle-email.js";
 import * as store from "../cases/store.js";
@@ -84,6 +92,43 @@ async function answer(request: Request, env: Env, send: typeof fetch, c: store.C
   return toCase(c.id);
 }
 
+// Sends the owner's approved message to the person who replied, once.
+async function takeOver(request: Request, env: Env, send: typeof fetch, c: store.Case) {
+  const missing = missingSetting(env);
+  if (missing) return missing;
+  const replies = await store.listReplies(env.DB, c.id);
+  const answers = await store.listAnswers(env.DB, c.id);
+  const draft = takeOverDraft(c, replies, answers, env.OWNER_EMAIL);
+  if (!draft) return toCase(c.id);
+  const field = await readForm(request);
+  const body = field("body");
+  if (!body) return refused("The email is empty.");
+  if (hasForbiddenNumber(body)) return refused(NUMBER);
+  if (!namesAddress(body, env.OWNER_EMAIL)) {
+    return refused("Keep your own email address in the message.");
+  }
+  if (field("to") !== draft.to_address) {
+    return refused(
+      "The address to write to has changed. Nothing was sent. Go back and check it.",
+      409,
+    );
+  }
+  const email = { ...draft, id: `take-over-${c.id}`, body };
+  if (await store.claimTakeOver(env.DB, c.id, email)) {
+    const { origin } = new URL(request.url);
+    await deliver(env, send, origin, c, email, threadHeaders(draft.thread));
+  } else if (!(await store.listAnswers(env.DB, c.id)).some((a) => a.take_over)) {
+    return refused(LIMIT, 429);
+  }
+  return toCase(c.id);
+}
+
+// Sends nothing.
+async function markPerson(request: Request, env: Env, c: store.Case) {
+  await store.markPerson(env.DB, c.id, (await readForm(request))("email"));
+  return toCase(c.id);
+}
+
 // Sends nothing. When it is not allowed, the case page shows why there is no button.
 async function wait(env: Env, c: store.Case) {
   const email = await store.getEmail(env.DB, c.id);
@@ -98,7 +143,8 @@ export async function caseRoutes(request: Request, env: Env, send: typeof fetch)
   if (method === "GET" && path === "/") return homePage(await store.listCases(env.DB));
   if (method === "GET" && path === "/cases/new") return newCasePage();
   if (method === "POST" && path === "/cases") return create(request, env);
-  const [, id, action] = /^\/cases\/([^/]+)(\/approve|\/wait|\/answer)?$/.exec(path) ?? [];
+  const [, id, action] =
+    /^\/cases\/([^/]+)(\/approve|\/wait|\/answer|\/take-over|\/person)?$/.exec(path) ?? [];
   const found = id ? await store.getCase(env.DB, id) : null;
   if (found && method === "GET" && !action) {
     const email = await store.getEmail(env.DB, found.id);
@@ -106,7 +152,8 @@ export async function caseRoutes(request: Request, env: Env, send: typeof fetch)
     const answers = await store.listAnswers(env.DB, found.id);
     const open = (await store.listQuestions(env.DB, found.id)).find((q) => q.answer === null);
     const followUps = await store.listFollowUps(env.DB, found.id);
-    return casePage(found, email, followUps, replies, answers, open);
+    const draft = takeOverDraft(found, replies, answers, env.OWNER_EMAIL);
+    return casePage(found, email, followUps, replies, answers, open, draft);
   }
   if (found && method === "POST" && action === "/approve") {
     return approve(request, env, send, found);
@@ -115,5 +162,9 @@ export async function caseRoutes(request: Request, env: Env, send: typeof fetch)
     return answer(request, env, send, found);
   }
   if (found && method === "POST" && action === "/wait") return wait(env, found);
+  if (found && method === "POST" && action === "/take-over") {
+    return takeOver(request, env, send, found);
+  }
+  if (found && method === "POST" && action === "/person") return markPerson(request, env, found);
   return page("Not found", html``, 404);
 }

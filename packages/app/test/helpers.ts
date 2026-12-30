@@ -154,7 +154,7 @@ export const FORM = {
 };
 
 const ENTITIES: Record<string, string> = { lt: "<", gt: ">", quot: '"', "#39": "'", amp: "&" };
-const unescape = (text: string) =>
+export const unescape = (text: string) =>
   text.replace(/&(lt|gt|quot|#39|amp);/g, (_, name: string) => ENTITIES[name]!);
 
 // A case made through the form. `draft` is the email as the owner's browser shows it.

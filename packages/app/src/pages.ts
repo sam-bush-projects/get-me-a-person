@@ -2,9 +2,11 @@ import {
   ASSISTANT_LINE,
   canAnswer,
   canGoOn,
+  canMarkPerson,
   OWN_ADDRESS,
   ownAddressMessage,
   SILENT,
+  type takeOverDraft,
   withAssistantLine,
 } from "./cases/domain.js";
 import type { Case, CaseSummary, Email, Question, Reply } from "./cases/store.js";
@@ -131,7 +133,22 @@ function attachmentNote(count: number) {
     : html`<p>This email had ${count} attachments. They are not stored.</p>`;
 }
 
-function replyView(c: Case, reply: Reply, answer?: Email) {
+function personButton(c: Case, reply: Reply) {
+  if (!canMarkPerson(c.state, reply.verdict)) return "";
+  return html`<form method="post" action="/cases/${c.id}/person">
+    <input type="hidden" name="email" value="${reply.email_id}" />
+    <button>A person wrote this</button>
+  </form>`;
+}
+
+function answerView(answer: Email) {
+  if (!answer.take_over) return sentView(answer);
+  return html`<h3>Your message to ${answer.to_address}</h3>
+    ${sentView(answer)}
+    ${answer.state === "failed" ? html`<p>The app won't send it again. Write to them from your own mailbox.</p>` : ""}`;
+}
+
+function replyView(c: Case, reply: Reply, answers: Email[]) {
   return html`<h2>From ${reply.from_address}</h2>
     <p>${reply.received_at}</p>
     <p>Subject: ${reply.subject}</p>
@@ -140,7 +157,7 @@ function replyView(c: Case, reply: Reply, answer?: Email) {
     ${attachmentNote(reply.attachments)}
     <p>${reply.outcome ?? ""}</p>
     ${reply.outcome === OWN_ADDRESS ? box(ownAddressMessage(c), html`readonly`) : ""}
-    ${answer ? sentView(answer) : ""}`;
+    ${answers.map(answerView)} ${personButton(c, reply)}`;
 }
 
 function goOnButton(c: Case, email: Email) {
@@ -163,13 +180,27 @@ function questionForm(c: Case, question?: Question) {
   </form>`;
 }
 
+function takeOverForm(c: Case, draft: ReturnType<typeof takeOverDraft>) {
+  if (!draft) return "";
+  return html`<form method="post" action="/cases/${c.id}/take-over">
+    <p>A person replied. This message shows the company your own email address.</p>
+    <p>To: ${draft.to_address}</p>
+    <p>Subject: ${draft.subject}</p>
+    <p>${ASSISTANT_LINE}</p>
+    <input type="hidden" name="to" value="${draft.to_address}" />
+    <p>${box(draft.body, html`name="body"`)}</p>
+    <button>Approve and send</button>
+  </form>`;
+}
+
 export function casePage(
   c: Case,
   email: Email,
   followUps: Email[],
   replies: Reply[],
   answers: Email[],
-  question?: Question,
+  question: Question | undefined,
+  takeOver: ReturnType<typeof takeOverDraft>,
 ) {
   return page(
     c.company,
@@ -177,7 +208,7 @@ export function casePage(
       <p>State: ${c.state}</p>
       ${c.alert_failed ? html`<p>An alert to you may not have arrived. Check this page for news.</p>` : ""}
       ${c.state === "stuck" ? html`<p>${SILENT}</p>` : ""} ${questionForm(c, question)}
-      ${goOnButton(c, email)}
+      ${takeOverForm(c, takeOver)} ${goOnButton(c, email)}
       <p>To: ${email.to_address}</p>
       <p>Subject: ${email.subject}</p>
       ${emailView(c.id, email)}
@@ -191,7 +222,7 @@ export function casePage(
         replyView(
           c,
           r,
-          answers.find((a) => a.answers === r.email_id),
+          answers.filter((a) => a.answers === r.email_id),
         ),
       )}`,
   );

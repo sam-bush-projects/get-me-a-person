@@ -155,6 +155,8 @@ async function answerBot(
     answered,
     email: { from: reply.from_address, subject: reply.subject, body: reply.body },
   });
+  // The owner may have said meanwhile that a person wrote it.
+  if ((await store.getCase(env.DB, c.id))!.state === "person") return record(AFTER_PERSON);
   if (action === "none") return record("No answer needed.");
   if (action === "failed") return askOwner(`Not answered. ${text}`);
   if (!isFromCompany(reply, c.support_address)) {

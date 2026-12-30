@@ -38,6 +38,8 @@ export interface Email {
   reason: string | null;
   provider_id: string | null;
   answers: string | null;
+  // 1: the owner's approved message to a person, not an automatic answer.
+  take_over: number;
   created_at: string;
   claimed_at: string | null;
 }
@@ -171,21 +173,76 @@ export async function listFollowUps(db: Db, caseId: string) {
   return results as Email[];
 }
 
+// Emails the owner approved in the last hour. Binds `hourAgo()`, then `MAX_APPROVALS_PER_HOUR`.
+const UNDER_HOURLY_LIMIT = `(SELECT COUNT(*) FROM emails
+  WHERE claimed_at > ? AND (answers IS NULL AND follow_up = 0 OR take_over = 1)) < ?`;
+const hourAgo = () => new Date(Date.now() - 60 * 60 * 1000).toISOString();
+
 // True for only one caller: the one that may send. The limit is counted in the same statement,
 // so approvals at the same time can't pass it. False and still a draft: over the limit.
 export async function claimDraft(db: Db, emailId: string, body: string) {
-  const now = Date.now();
-  const hourAgo = new Date(now - 60 * 60 * 1000).toISOString();
   const { meta } = await db
     .prepare(
       `UPDATE emails SET state = 'sending', body = ?, claimed_at = ?
-        WHERE id = ? AND state = 'draft'
-        AND (SELECT COUNT(*) FROM emails
-          WHERE claimed_at > ? AND answers IS NULL AND follow_up = 0) < ?`,
+        WHERE id = ? AND state = 'draft' AND ${UNDER_HOURLY_LIMIT}`,
     )
-    .bind(body, new Date(now).toISOString(), emailId, hourAgo, MAX_APPROVALS_PER_HOUR)
+    .bind(body, new Date().toISOString(), emailId, hourAgo(), MAX_APPROVALS_PER_HOUR)
     .run();
   return meta.changes === 1;
+}
+
+// One row per case, so two approvals make one. True: send it. The daily limit never stops it.
+export async function claimTakeOver(
+  db: Db,
+  caseId: string,
+  email: Pick<Email, "id" | "to_address" | "subject" | "body"> & { answers: string },
+) {
+  const now = new Date().toISOString();
+  const { meta } = await db
+    .prepare(
+      `INSERT INTO emails
+        (id, case_id, to_address, subject, body, state, created_at, claimed_at, answers, take_over)
+        SELECT ?, id, ?, ?, ?, 'sending', ?, ?, ?, 1 FROM cases
+        WHERE id = ? AND state = 'person' AND ${UNDER_HOURLY_LIMIT}
+        ON CONFLICT DO NOTHING`,
+    )
+    .bind(
+      email.id,
+      email.to_address,
+      email.subject,
+      email.body,
+      now,
+      now,
+      email.answers,
+      caseId,
+      hourAgo(),
+      MAX_APPROVALS_PER_HOUR,
+    )
+    .run();
+  return meta.changes === 1;
+}
+
+// The owner says a person wrote this judged email. The open question goes with it.
+export async function markPerson(db: Db, caseId: string, emailId: string) {
+  const isPerson = `EXISTS (SELECT 1 FROM replies
+    WHERE case_id = ? AND email_id = ? AND verdict = 'person')`;
+  await db.batch([
+    db
+      .prepare(
+        `UPDATE replies SET verdict = 'person'
+          WHERE case_id = ? AND email_id = ? AND verdict <> 'person'
+          AND EXISTS (SELECT 1 FROM cases WHERE id = ? AND state <> 'person')`,
+      )
+      .bind(caseId, emailId, caseId),
+    // Never on a `person` case: an alert it owes stays owed.
+    db
+      .prepare(
+        `UPDATE cases SET state = 'person', alert_due = NULL
+          WHERE id = ? AND state <> 'person' AND ${isPerson}`,
+      )
+      .bind(caseId, caseId, emailId),
+    db.prepare(`${DROP_QUESTION} AND ${isPerson}`).bind(caseId, caseId, emailId),
+  ]);
 }
 
 // The daily limit, for every automatic email. Binds `dayAgo()`, then `MAX_SENDS_PER_DAY`.
