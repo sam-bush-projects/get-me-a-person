@@ -1,5 +1,5 @@
 import { ASSISTANT_LINE, withAssistantLine } from "./cases/domain.js";
-import type { Case, CaseSummary, Email } from "./cases/store.js";
+import type { Case, CaseSummary, Email, Reply } from "./cases/store.js";
 
 const ESCAPES: Record<string, string> = {
   "&": "&amp;",
@@ -111,13 +111,20 @@ function emailView(caseId: string, email: Email) {
     </form>`;
 }
 
-export function casePage(c: Case, email: Email) {
+function replyView(reply: Reply) {
+  return html`<h2>From ${reply.from_address}</h2>
+    <p>${reply.received_at}</p>
+    <p>Subject: ${reply.subject}</p>
+    <p>${box(reply.body, html`readonly`)}</p>`;
+}
+
+export function casePage(c: Case, email: Email, replies: Reply[]) {
   return page(
     c.company,
     html`<p><a href="/">All cases</a></p>
       <p>State: ${c.state}</p>
       <p>To: ${email.to_address}</p>
       <p>Subject: ${email.subject}</p>
-      ${emailView(c.id, email)}`,
+      ${emailView(c.id, email)} ${replies.map(replyView)}`,
   );
 }

@@ -12,4 +12,8 @@
       "database_id": "REPLACE_WITH_D1_DATABASE_ID",
     },
   ],
+  // Mail notices per network. Approximate, and counted per Cloudflare location.
+  "ratelimits": [
+    { "name": "NOTICE_LIMIT", "namespace_id": "1001", "simple": { "limit": 60, "period": 60 } },
+  ],
 }
