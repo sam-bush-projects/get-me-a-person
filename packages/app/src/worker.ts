@@ -1,5 +1,6 @@
 import { createRemoteJWKSet, type JWTVerifyGetKey } from "jose";
 import { handle, type Env } from "./app.js";
+import { followUpAll } from "./cases/follow-up.js";
 
 // One per isolate, so the sign-in keys are cached between requests.
 let jwks: JWTVerifyGetKey | undefined;
@@ -16,5 +17,9 @@ export default {
     // Judging and alerting go on if the caller hangs up.
     ctx.waitUntil(response);
     return response;
+  },
+  // The cron trigger in `wrangler.jsonc`.
+  scheduled(_controller: unknown, env: Env) {
+    return followUpAll(env, (input, init) => fetch(input, init));
   },
 };

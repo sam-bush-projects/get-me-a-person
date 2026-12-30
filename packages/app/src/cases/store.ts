@@ -21,6 +21,9 @@ export interface Case extends CaseSummary {
   facts: string;
   address: string;
   alert_failed: number;
+  waiting_since: string | null;
+  // Our origin, for links in alerts that no request leads to.
+  site: string;
 }
 
 export interface Email {
@@ -31,6 +34,7 @@ export interface Email {
   state: EmailState;
   reason: string | null;
   answers: string | null;
+  created_at: string;
   claimed_at: string | null;
 }
 
@@ -69,7 +73,7 @@ export async function listCases(db: Db) {
 
 export async function createCase(
   db: Db,
-  c: Omit<Case, "state" | "alert_failed">,
+  c: Omit<Case, "state" | "alert_failed" | "waiting_since">,
   email: Pick<Email, "id" | "subject" | "body">,
 ) {
   const now = new Date().toISOString();
@@ -77,10 +81,10 @@ export async function createCase(
     db
       .prepare(
         `INSERT INTO cases
-          (id, company, support_address, problem, facts, address, state, created_at)
-          VALUES (?, ?, ?, ?, ?, ?, 'draft', ?)`,
+          (id, company, support_address, problem, facts, address, site, state, created_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, 'draft', ?)`,
       )
-      .bind(c.id, c.company, c.support_address, c.problem, c.facts, c.address, now),
+      .bind(c.id, c.company, c.support_address, c.problem, c.facts, c.address, c.site, now),
     db
       .prepare(
         `INSERT INTO emails (id, case_id, to_address, subject, body, state, created_at)
@@ -96,13 +100,19 @@ export async function getCase(db: Db, id: string) {
 
 // The first email. `emails` is outgoing only: what companies send is in `replies`.
 export async function getEmail(db: Db, caseId: string) {
-  const query = "SELECT * FROM emails WHERE case_id = ? AND answers IS NULL";
+  const query = "SELECT * FROM emails WHERE case_id = ? AND answers IS NULL AND follow_up = 0";
   return (await db.prepare(query).bind(caseId).first()) as Email;
 }
 
 export async function listAnswers(db: Db, caseId: string) {
   const query =
     "SELECT * FROM emails WHERE case_id = ? AND answers IS NOT NULL ORDER BY created_at";
+  const { results } = await db.prepare(query).bind(caseId).all();
+  return results as Email[];
+}
+
+export async function listFollowUps(db: Db, caseId: string) {
+  const query = "SELECT * FROM emails WHERE case_id = ? AND follow_up = 1 ORDER BY created_at";
   const { results } = await db.prepare(query).bind(caseId).all();
   return results as Email[];
 }
@@ -116,12 +126,17 @@ export async function claimDraft(db: Db, emailId: string, body: string) {
     .prepare(
       `UPDATE emails SET state = 'sending', body = ?, claimed_at = ?
         WHERE id = ? AND state = 'draft'
-        AND (SELECT COUNT(*) FROM emails WHERE claimed_at > ? AND answers IS NULL) < ?`,
+        AND (SELECT COUNT(*) FROM emails
+          WHERE claimed_at > ? AND answers IS NULL AND follow_up = 0) < ?`,
     )
     .bind(body, new Date(now).toISOString(), emailId, hourAgo, MAX_APPROVALS_PER_HOUR)
     .run();
   return meta.changes === 1;
 }
+
+// The daily limit, for every automatic email. Binds `dayAgo()`, then `MAX_SENDS_PER_DAY`.
+const UNDER_DAILY_LIMIT = "(SELECT COUNT(*) FROM emails WHERE claimed_at > ?) < ?";
+const dayAgo = () => new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
 
 // One statement, so neither a change of state nor a limit can be passed by. True: send it.
 export async function claimReply(
@@ -130,14 +145,13 @@ export async function claimReply(
   email: Pick<Email, "id" | "to_address" | "subject" | "body"> & { answers: string },
 ) {
   const now = new Date().toISOString();
-  const dayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
   const { meta } = await db
     .prepare(
       `INSERT INTO emails
         (id, case_id, to_address, subject, body, state, created_at, claimed_at, answers)
         SELECT ?, id, ?, ?, ?, 'sending', ?, ?, ? FROM cases
         WHERE id = ? AND state IN ('draft', 'waiting')
-        AND (SELECT COUNT(*) FROM emails WHERE claimed_at > ?) < ?
+        AND ${UNDER_DAILY_LIMIT}
         AND (SELECT COUNT(*) FROM emails WHERE case_id = ? AND answers IS NOT NULL) < ?`,
     )
     .bind(
@@ -149,13 +163,45 @@ export async function claimReply(
       now,
       email.answers,
       caseId,
-      dayAgo,
+      dayAgo(),
       MAX_SENDS_PER_DAY,
       caseId,
       MAX_REPLIES_PER_CASE,
     )
     .run();
   return meta.changes === 1;
+}
+
+// The id names the silence it answers, so two runs at once make one row. Null: nothing to do.
+// A null `claimed_at`: the daily limit was reached, so it must not be sent.
+export async function claimFollowUp(
+  db: Db,
+  caseId: string,
+  email: Pick<Email, "id" | "to_address" | "subject" | "body">,
+) {
+  const now = new Date().toISOString();
+  const row = await db
+    .prepare(
+      `INSERT INTO emails
+        (id, case_id, to_address, subject, body, state, created_at, claimed_at, follow_up)
+        SELECT ?, id, ?, ?, ?, 'sending', ?,
+          CASE WHEN ${UNDER_DAILY_LIMIT} THEN ? END, 1
+        FROM cases WHERE id = ? AND state = 'waiting'
+        ON CONFLICT DO NOTHING RETURNING claimed_at`,
+    )
+    .bind(
+      email.id,
+      email.to_address,
+      email.subject,
+      email.body,
+      now,
+      dayAgo(),
+      MAX_SENDS_PER_DAY,
+      now,
+      caseId,
+    )
+    .first();
+  return row as { claimed_at: string | null } | null;
 }
 
 export async function recordSend(db: Db, caseId: string, emailId: string, result: SendResult) {
@@ -176,10 +222,32 @@ export async function recordSend(db: Db, caseId: string, emailId: string, result
   ]);
 }
 
-// `needs_you` only, so a `person` is never undone. An open question goes with it.
+export async function listWaiting(db: Db) {
+  const { results } = await db.prepare("SELECT * FROM cases WHERE state = 'waiting'").all();
+  return results as Case[];
+}
+
+// True for only one caller: the one that tells the owner.
+export async function markStuck(db: Db, caseId: string) {
+  const query = "UPDATE cases SET state = 'stuck' WHERE id = ? AND state = 'waiting'";
+  const { meta } = await db.prepare(query).bind(caseId).run();
+  return meta.changes === 1;
+}
+
+// The company broke its silence.
+export async function resume(db: Db, caseId: string) {
+  const query = "UPDATE cases SET state = 'waiting' WHERE id = ? AND state = 'stuck'";
+  await db.prepare(query).bind(caseId).run();
+}
+
+// Never out of `person`. An open question goes with it.
 export async function goOn(db: Db, caseId: string) {
-  const query = "UPDATE cases SET state = 'waiting' WHERE id = ? AND state = 'needs_you'";
-  await db.batch([db.prepare(query).bind(caseId), db.prepare(DROP_QUESTION).bind(caseId)]);
+  const query = `UPDATE cases SET state = 'waiting', waiting_since = ?
+    WHERE id = ? AND state IN ('needs_you', 'stuck')`;
+  await db.batch([
+    db.prepare(query).bind(new Date().toISOString(), caseId),
+    db.prepare(DROP_QUESTION).bind(caseId),
+  ]);
 }
 
 // Replaces the case's open question.
@@ -209,10 +277,11 @@ export async function claimAnswer(db: Db, caseId: string, questionId: string, an
   const [claimed] = await db.batch([
     db
       .prepare(
-        `UPDATE cases SET facts = ltrim(facts || char(10) || ?, char(10)), state = 'waiting'
+        `UPDATE cases SET facts = ltrim(facts || char(10) || ?, char(10)), state = 'waiting',
+          waiting_since = ?
           WHERE id = ? AND state = 'needs_you' AND EXISTS (SELECT 1 ${open})`,
       )
-      .bind(answer, caseId, questionId, caseId),
+      .bind(answer, new Date().toISOString(), caseId, questionId, caseId),
     db
       .prepare(
         `UPDATE replies SET verdict = 'bot', outcome = NULL

@@ -132,9 +132,9 @@ export function fakeMail() {
 export function testApp() {
   const env = testEnv();
   const mail = fakeMail();
-  const token = signIn();
   async function send(path: string, fields?: Record<string, string>) {
-    const headers = { "Cf-Access-Jwt-Assertion": await token, Origin: SITE };
+    // Signed in anew each time: a sign-in lasts 5 minutes, and some tests move the clock.
+    const headers = { "Cf-Access-Jwt-Assertion": await signIn(), Origin: SITE };
     const body = fields && new URLSearchParams(fields);
     const init = body ? { method: "POST", headers, body } : { headers };
     return handle(new Request(SITE + path, init), env, { keys, fetch: mail.fetch });

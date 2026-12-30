@@ -1,6 +1,6 @@
 // The rules of a case. No I/O.
 export type EmailState = "draft" | "sending" | "sent" | "failed" | "uncertain";
-export type CaseState = "draft" | "waiting" | "needs_you" | "person";
+export type CaseState = "draft" | "waiting" | "needs_you" | "person" | "stuck";
 export type Verdict = "person" | "bot" | "unsure" | "failed";
 
 // Caps what a script or a stolen sign-in could send.
@@ -21,7 +21,8 @@ export function afterVerdict(verdict: Verdict): CaseState | null {
 
 // "Go on waiting": only if there is something to wait for.
 export function canGoOn(state: CaseState, firstEmail: EmailState) {
-  return state === "needs_you" && (firstEmail === "sent" || firstEmail === "uncertain");
+  const stopped = state === "needs_you" || state === "stuck";
+  return stopped && (firstEmail === "sent" || firstEmail === "uncertain");
 }
 
 // Only then does the page show the open question. `claimAnswer()` checks it again.
@@ -59,6 +60,48 @@ export function isFromCompany(
   if (SHARED.test(ours)) return sender === support;
   return theirs === ours || theirs.endsWith(`.${ours}`) || ours.endsWith(`.${theirs}`);
 }
+
+const NO_REPLY = /(^|[+_.-])(no|do[-_.]?not)[-_.]?reply([+_.-][^@]*)?@/i;
+
+// Who gets our next email: the newest writer from the company that takes answers.
+export function lastWriter(
+  replies: { from_address: string; authenticated: number }[],
+  supportAddress: string,
+) {
+  const writers = replies
+    .filter((r) => isFromCompany(r, supportAddress))
+    .map((r) => senderAddress(r.from_address)!)
+    .filter((address) => !NO_REPLY.test(address));
+  return writers.at(-1) ?? supportAddress;
+}
+
+export const replySubject = (subject: string) =>
+  /^re: /i.test(subject) ? subject : `Re: ${subject}`;
+
+// `thread` is message ids, the last one the email being answered.
+export function threadHeaders(thread: string) {
+  const last = thread.split(" ").at(-1)!;
+  return last ? { References: thread, "In-Reply-To": last } : undefined;
+}
+
+export const SILENT =
+  "This case is stuck: the company did not answer 2 follow-ups. Reach them another way, or go on waiting.";
+
+const DAY = 24 * 60 * 60 * 1000;
+
+// What silence calls for. Times are ISO strings. `starts` begin the clock and the count over.
+// `theirs` only the clock: a receipt for each follow-up must not bring another without end.
+export function followUpStep(now: string, starts: string[], theirs: string[], followUps: string[]) {
+  const newest = (times: string[]) => [...times].sort().at(-1)!;
+  const sent = followUps.filter((time) => time > newest(starts));
+  const since = newest([...starts, ...theirs, ...sent]);
+  const due = Date.parse(now) - Date.parse(since) >= (sent.length ? 3 : 1) * DAY;
+  const step = !due ? "wait" : sent.length < 2 ? "follow_up" : "stuck";
+  return { step, since } as const;
+}
+
+export const followUpBody = (firstBody: string) =>
+  `I am following up on this email. No person has answered it yet.\n\n${firstBody}`;
 
 // Caps what two bots answering each other could send.
 export const MAX_SENDS_PER_DAY = 50;
