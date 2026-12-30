@@ -4,7 +4,7 @@ The learning loop turns the harness's own mistakes into better rules. Spec: `doc
 
 ## How retros work
 
-1. Every Monday at 15:00 UTC, `.github/workflows/retro.yml` runs `scripts/retro-collect.mjs` over the PRs merged in the last 7 days and opens a `Retro: week of <date>` issue labelled `retro`. No AI model runs in CI.
+1. Every Monday at 15:00 UTC, `.github/workflows/retro.yml` runs `scripts/retro-collect.mjs` over the PRs merged in the last full Monday to Sunday (UTC) and opens a `Retro: week of <date>` issue labelled `retro`. No AI model runs in CI.
 2. The maintainer runs the `retro` skill in a session. It reads the issue, compares the previous retro's measures with this week's, asks which tasks the human fixed or steered by hand, and finds the root cause of each hand fix, flagged PR and measure that did not improve.
 3. The skill writes `docs/retros/<YYYY>-W<ww>.md` from `_template.md` (ISO week number). Each lesson names the `retro:collect` column it should move, which the next retro checks.
 4. Small fixes (an `AGENTS.md` line, a skill step) go in the retro's own PR. Behaviour changes and new tests go through `write-spec`.
@@ -13,7 +13,7 @@ The learning loop turns the harness's own mistakes into better rules. Spec: `doc
 To get the data by hand, where `gh` is signed in outside the sandbox:
 
 ```sh
-pnpm retro:collect --since YYYY-MM-DD
+pnpm retro:collect --since YYYY-MM-DD --until YYYY-MM-DD
 ```
 
 ## Lessons log
@@ -24,10 +24,10 @@ Newest first. Encoded in: the file, skill, test or spec that now carries the les
 | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------- |
 | 2026-12-29 | Turn on the merge queue where the rules let agents merge only through it.                                                                                 | `docs/setup.md` (Merge queue); `.claude/rules/pr.md`                                                                                       | [2026-W52](2026-W52.md)                                         |
 | 2026-12-29 | Keep a stacked PR draft until its base merges: `review-verdicts` compares it with `main`.                                                                 | `.claude/rules/pr.md` (Merge queue)                                                                                                        | [2026-W52](2026-W52.md)                                         |
-| 2026-12-29 | Count a retro's week from the calendar: GitHub can start a Monday job on Tuesday.                                                                         | `retro-collect-week` spec in the template, not ported yet: [ai-bootstrap #138](https://github.com/sam-bush-projects/ai-bootstrap/pull/138) | [2026-W52](2026-W52.md)                                         |
+| 2026-12-29 | Count a retro's week from the calendar: GitHub can start a Monday job on Tuesday.                                                                         | `docs/specs/retro-collect-week.md`, slice 1: `retro.yml`, `retro` step 1                                                                   | [2026-W52](2026-W52.md)                                         |
 | 2026-12-29 | A copy of the template starts without the template's open handoffs and live procedures.                                                                   | `README.md` (path A) in the template only, for new copies: [ai-bootstrap #138](https://github.com/sam-bush-projects/ai-bootstrap/pull/138) | [2026-W52](2026-W52.md)                                         |
 | 2026-12-29 | Let the next port fill in a port PR's number in the ledger: a second commit costs a push, a CI run and a review.                                          | `port-template` step 9                                                                                                                     | [2026-W52](2026-W52.md)                                         |
-| 2026-12-29 | Read the review rounds of a description that quotes a comment mark.                                                                                       | `retro-collect-week` spec in the template, not ported yet: [ai-bootstrap #138](https://github.com/sam-bush-projects/ai-bootstrap/pull/138) | [2026-W52](2026-W52.md)                                         |
+| 2026-12-29 | Read the review rounds of a description that quotes a comment mark.                                                                                       | `docs/specs/retro-collect-week.md`, slice 2, not built yet                                                                                 | [2026-W52](2026-W52.md)                                         |
 | 2026-12-26 | Leave merge commits and cancelled runs out of the retro's counts: every `human fix` flag in two weeks was a merge.                                        | `retro-collect-accuracy` spec                                                                                                              | [2026-W51](2026-W51.md)                                         |
 | 2026-12-26 | Parallel agents need a merge queue and a check between open PRs. An up-to-date rule alone cost 28 "Update branch" clicks.                                 | `cross-pr-conflicts`, `conflict-autofix`, `agent-queue`                                                                                    | [2026-W51](2026-W51.md)                                         |
 | 2026-12-26 | A setting checked once can go off again: secret scanning was recorded as on and found off two weeks later.                                                | `docs/setup.md`; `retro` step 1 (`pnpm setup:check`)                                                                                       | [2026-W51](2026-W51.md)                                         |
