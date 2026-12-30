@@ -1,5 +1,12 @@
-import { ASSISTANT_LINE, canGoOn, withAssistantLine } from "./cases/domain.js";
-import type { Case, CaseSummary, Email, Reply } from "./cases/store.js";
+import {
+  ASSISTANT_LINE,
+  canAnswer,
+  canGoOn,
+  OWN_ADDRESS,
+  ownAddressMessage,
+  withAssistantLine,
+} from "./cases/domain.js";
+import type { Case, CaseSummary, Email, Question, Reply } from "./cases/store.js";
 
 const ESCAPES: Record<string, string> = {
   "&": "&amp;",
@@ -121,7 +128,7 @@ function attachmentNote(count: number) {
     : html`<p>This email had ${count} attachments. They are not stored.</p>`;
 }
 
-function replyView(reply: Reply, answer?: Email) {
+function replyView(c: Case, reply: Reply, answer?: Email) {
   return html`<h2>From ${reply.from_address}</h2>
     <p>${reply.received_at}</p>
     <p>Subject: ${reply.subject}</p>
@@ -129,6 +136,7 @@ function replyView(reply: Reply, answer?: Email) {
     <p>${box(reply.body, html`readonly`)}</p>
     ${attachmentNote(reply.attachments)}
     <p>${reply.outcome ?? ""}</p>
+    ${reply.outcome === OWN_ADDRESS ? box(ownAddressMessage(c), html`readonly`) : ""}
     ${answer ? sentView(answer) : ""}`;
 }
 
@@ -139,18 +147,38 @@ function goOnButton(c: Case, email: Email) {
   </form>`;
 }
 
-export function casePage(c: Case, email: Email, replies: Reply[], answers: Email[]) {
+function questionForm(c: Case, question?: Question) {
+  if (!question || !canAnswer(c.state)) return "";
+  return html`<form method="post" action="/cases/${c.id}/answer">
+    <p>${question.question}</p>
+    <p>Never enter a password.</p>
+    <input type="hidden" name="question" value="${question.id}" />
+    <p>
+      <label>Your answer <input name="answer" required /></label>
+    </p>
+    <button>Answer</button>
+  </form>`;
+}
+
+export function casePage(
+  c: Case,
+  email: Email,
+  replies: Reply[],
+  answers: Email[],
+  question?: Question,
+) {
   return page(
     c.company,
     html`<p><a href="/">All cases</a></p>
       <p>State: ${c.state}</p>
       ${c.alert_failed ? html`<p>An alert to you may not have arrived. Check this page for news.</p>` : ""}
-      ${goOnButton(c, email)}
+      ${questionForm(c, question)} ${goOnButton(c, email)}
       <p>To: ${email.to_address}</p>
       <p>Subject: ${email.subject}</p>
       ${emailView(c.id, email)}
       ${replies.map((r) =>
         replyView(
+          c,
           r,
           answers.find((a) => a.answers === r.email_id),
         ),

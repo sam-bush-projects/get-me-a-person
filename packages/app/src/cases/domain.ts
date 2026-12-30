@@ -24,6 +24,9 @@ export function canGoOn(state: CaseState, firstEmail: EmailState) {
   return state === "needs_you" && (firstEmail === "sent" || firstEmail === "uncertain");
 }
 
+// Only then does the page show the open question. `claimAnswer()` checks it again.
+export const canAnswer = (state: CaseState) => state === "needs_you";
+
 // Exactly one plain address: no name, list or line break. The length cap bounds the backtracking.
 const ADDRESS = /^[^\s@<>(),;:"[\]\\]+@[^\s@<>(),;:"[\]\\]+\.[^\s@<>(),;:"[\]\\]+$/;
 
@@ -59,6 +62,30 @@ export function isFromCompany(
 
 // Caps what two bots answering each other could send.
 export const MAX_SENDS_PER_DAY = 50;
+
+// Caps what one case can send before a person answers.
+export const MAX_REPLIES_PER_CASE = 6;
+export const STUCK = `This case is stuck: the app sent ${MAX_REPLIES_PER_CASE} replies and no person answered.`;
+
+export const UNSURE_QUESTION =
+  "If a person wrote this, answer them yourself. If not, give any detail the app may use in its answer.";
+
+export const OWN_ADDRESS =
+  "They will only deal with your own email address. Send them the message below from it.";
+
+// For the owner to send. To the support address: the sender of an email may be forged.
+export function ownAddressMessage(c: { support_address: string; problem: string; facts: string }) {
+  const parts = [
+    `To: ${c.support_address}`,
+    "Hello,",
+    "I am writing from my own email address about this:",
+    c.problem,
+    c.facts && `Details:\n${c.facts}`,
+    "Please have a person read this and reply.",
+    "Thank you.",
+  ];
+  return parts.filter(Boolean).join("\n\n");
+}
 
 // The random part is how incoming mail finds its case, so it must not be guessable.
 export function caseAddress(domain: string) {
