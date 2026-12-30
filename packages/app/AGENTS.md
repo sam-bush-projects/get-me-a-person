@@ -44,8 +44,8 @@ ANTHROPIC_API_KEY=... pnpm --filter app samples:replies  # prints its replies to
 - `htmlToText()` reads hostile input: keep every pattern linear. Attachments are only counted, never fetched.
 - Every alert goes through `alertOwner()`, which records whether it was accepted. A write that makes a case need the owner sets `alert_due` with the state; an accepted alert clears it.
 - A stop can fall between any two writes: what belongs together goes in one batch. A reply is unfinished with no verdict and no alert, or `bot` with no outcome.
-- Send only after `claimDraft()` or `claimReply()` returns true, through `deliver()`. A follow-up is sent only after `claimFollowUp()`: a null `claimed_at` is the daily limit, recorded with `settle()`, not sent. No email is ever sent again: `recoverAll()` settles one left in `sending` for `HALFWAY`.
-- `claimDraft()` also enforces the hourly limit (`MAX_APPROVALS_PER_HOUR`). False with the email still a draft means over it: 429.
+- Send only after `claimDraft()`, `claimReply()` or `claimTakeOver()` returns true, through `deliver()`. A follow-up is sent only after `claimFollowUp()`: a null `claimed_at` is the daily limit, recorded with `settle()`, not sent. No email is ever sent again: `recoverAll()` settles one left in `sending` for `HALFWAY`.
+- `claimDraft()` and `claimTakeOver()` also enforce the hourly limit (`MAX_APPROVALS_PER_HOUR`). False with nothing claimed by another caller means over it: 429.
 - `isFromCompany()` is the only sender check: an email that fails it gets no reply and is no source of details.
 - `claimReply()` enforces the daily limit (`MAX_SENDS_PER_DAY`), which never stops the owner. Automatic replies don't count towards the hourly one.
 - Reasons stored and shown are fixed text plus a status code. The AI's question is in `questions`, never in an outcome.

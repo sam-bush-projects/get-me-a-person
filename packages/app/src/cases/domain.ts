@@ -100,8 +100,8 @@ export const namesAddress = (text: string, address: string) =>
     .split(/[\s<>(),;:"[\]]+/)
     .some((word) => word.replace(/[.!?]+$/, "") === address.toLowerCase());
 
-// What the owner may approve once a person replied, or null. To a checked address only: it
-// shows the owner's own.
+// What the owner may approve once a person replied, or null. It shows the owner's own address, so
+// it goes to that person only if they pass the sender check, else to the support address.
 export function takeOverDraft(
   c: { state: CaseState; support_address: string },
   replies: {
@@ -119,7 +119,7 @@ export function takeOverDraft(
   if (c.state !== "person" || !person || answers.some((a) => a.take_over)) return null;
   return {
     answers: person.email_id,
-    to_address: lastWriter(replies, c.support_address),
+    to_address: lastWriter([person], c.support_address),
     subject: replySubject(person.subject),
     body: takeOverMessage(ownerEmail),
     thread: person.thread,

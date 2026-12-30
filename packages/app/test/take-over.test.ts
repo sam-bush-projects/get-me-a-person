@@ -39,9 +39,10 @@ describe("email-case-loop", () => {
   it("AC-15: the approved message goes once, in the thread, with the owner's address", async () => {
     const references = { references: "<a@example.org>" };
     const c = await personCase({ subject: "Your order", headers: references });
-    await personCase({ id: "in_2", from: "kim@example.com", created_at: "2026-02-02" }, c);
+    // Later mail, such as a survey, doesn't change who gets it.
+    await personCase({ id: "in_2", from: "survey@example.com", created_at: "2026-02-02" }, c);
     const { found, to, body } = await form(c);
-    expect([sends(c), to]).toEqual([[], "kim@example.com"]);
+    expect([sends(c), to]).toEqual([[], "robin@example.com"]);
     expect(found).toContain("I am an automated assistant writing for a customer.");
     expect(body).toContain(OWNER);
 
@@ -61,7 +62,7 @@ describe("email-case-loop", () => {
       },
     });
     expect([state(c), (await form(c)).found]).toEqual(["person", ""]);
-    expect(await c.view()).toContain("Your message to kim@example.com");
+    expect(await c.view()).toContain("Your message to robin@example.com");
   });
 
   it.each<[string, Record<string, string>, number, string]>([
