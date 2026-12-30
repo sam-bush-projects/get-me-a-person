@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { timeTaken } from "../src/cases/domain.js";
 import { recoverAll } from "../src/cases/recover.js";
-import { alerts, answer, botCase, COMPANY, failureNotice, FORM, incoming } from "./helpers.js";
+import { aboutToSend, alerts, answer, botCase, COMPANY, failureNotice } from "./helpers.js";
+import { FORM, incoming } from "./helpers.js";
 import { judged, later, newCase, postNotice, receive, RECORD_SEND, replies } from "./helpers.js";
 import { sentCase, stopAt, testApp, written } from "./helpers.js";
 
@@ -148,10 +149,11 @@ describe("email-case-loop", () => {
     expect(dump(c)).toBe(before);
   });
 
-  it("AC-16: not while an email is being sent, but after the recovery", async () => {
-    const c = await newCase();
+  const KINDS = ["first", "answer", "follow-up"] as const;
+  it.each(KINDS)("AC-16: not while an email (%s) is being sent, but later", async (kind) => {
+    const { c, send } = await aboutToSend(kind);
     const restart = stopAt(c, RECORD_SEND);
-    await expect(c.approve()).rejects.toThrow("stop");
+    await expect(send()).rejects.toThrow("stop");
     restart();
     const before = dump(c);
     const response = await close(c);

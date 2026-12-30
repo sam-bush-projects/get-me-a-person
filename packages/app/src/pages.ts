@@ -220,9 +220,12 @@ function closeForm(c: Case, email: Email) {
         >
       </p>
       <p>
-        This can't be undone. The app keeps the company, the time taken, the result and the number
-        of replies. The email, AI and database services keep their own copies for a time, and alerts
-        stay in your mailbox.
+        This can't be undone, and you won't hear about a later reply. The app keeps the company, the
+        time taken, the result and the number of replies.
+      </p>
+      <p>
+        The email, AI and database services keep their own copies for a time. Alerts stay in your
+        mailbox.
       </p>
       <button>Close and delete</button>
     </form>`;

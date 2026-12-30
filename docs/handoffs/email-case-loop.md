@@ -205,6 +205,8 @@ Split at the plan: closing (AC-16) and the live run (AC-18) are slice 16.
 
 **Slice 16 in detail** (reviewed 2026-12-30)
 
+It changes more than 4 source files because a case can go while any slow call runs: the store, the page and every handler that waits must cope. The two-case test in `test/send-failures.test.ts` was left over from PR 35.
+
 - `0015_close.sql`:
   - `closed_cases`: `id` (the case's id, primary key, so a repeat adds nothing), `company`, `opened_at`, `ended_at`, `result`, `replies`. Nothing else stays of a case.
   - `closed_sends`: `claimed_at`, `approved` (0 or 1). Only times, so closing a case doesn't reset the hourly and daily limits.
