@@ -35,6 +35,10 @@ export function canGoOn(
 // Only then does the page show the open question. `claimAnswer()` checks it again.
 export const canAnswer = (state: CaseState) => state === "needs_you";
 
+// The owner may say that a judged email is a person's. An unjudged one could still get a verdict.
+export const canMarkPerson = (state: CaseState, verdict: Verdict | null) =>
+  state !== "person" && verdict !== null && verdict !== "person";
+
 // Exactly one plain address: no name, list or line break. The length cap bounds the backtracking.
 const ADDRESS = /^[^\s@<>(),;:"[\]\\]+@[^\s@<>(),;:"[\]\\]+\.[^\s@<>(),;:"[\]\\]+$/;
 
@@ -85,6 +89,42 @@ export function lastWriter(
 
 export const replySubject = (subject: string) =>
   /^re: /i.test(subject) ? subject : `Re: ${subject}`;
+
+export const takeOverMessage = (ownerEmail: string) =>
+  `Thank you for your reply. The customer will continue from here.\n\nPlease write to them directly at ${ownerEmail} from now on.`;
+
+// Does the text hold this whole address, not one that only contains it?
+export const namesAddress = (text: string, address: string) =>
+  text
+    .toLowerCase()
+    .split(/[\s<>(),;:"[\]]+/)
+    .some((word) => word.replace(/[.!?]+$/, "") === address.toLowerCase());
+
+// What the owner may approve once a person replied, or null. It shows the owner's own address, so
+// it goes to that person only if they pass the sender check, else to the support address.
+export function takeOverDraft(
+  c: { state: CaseState; support_address: string },
+  replies: {
+    email_id: string;
+    from_address: string;
+    authenticated: number;
+    subject: string;
+    thread: string;
+    verdict: Verdict | null;
+  }[],
+  answers: { take_over: number }[],
+  ownerEmail: string,
+) {
+  const person = replies.filter((r) => r.verdict === "person").at(-1);
+  if (c.state !== "person" || !person || answers.some((a) => a.take_over)) return null;
+  return {
+    answers: person.email_id,
+    to_address: lastWriter([person], c.support_address),
+    subject: replySubject(person.subject),
+    body: takeOverMessage(ownerEmail),
+    thread: person.thread,
+  };
+}
 
 // `thread` is message ids, the last one the email being answered.
 export function threadHeaders(thread: string) {
