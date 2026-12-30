@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { followUpAll } from "../src/cases/follow-up.js";
+import { recoverAll } from "../src/cases/recover.js";
 import { aboutToSend, alerts, botCase, failureNotice, judged, later } from "./helpers.js";
 import { newCase, outbox, receive, sentCase, signNotice, written } from "./helpers.js";
 
@@ -12,10 +13,11 @@ const BOUNCED = "It bounced: the company's mail server refused it.";
 const state = (c: App) => c.rows("cases")[0]!.state;
 const lost = (c: App) => alerts(c).filter((a) => a.message.subject!.includes("not delivered"));
 
-// The hourly run thirty days later: nothing goes to the company again.
+// Thirty days of hourly runs, as far as they matter: nothing goes to the company again.
 async function neverRetried(c: App) {
   const before = outbox(c).length;
   later(30 * 24 * 60);
+  await recoverAll(c.env, c.mail.fetch);
   await followUpAll(c.env, c.mail.fetch);
   expect(outbox(c)).toHaveLength(before);
 }

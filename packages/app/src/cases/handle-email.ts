@@ -21,6 +21,7 @@ import * as store from "./store.js";
 
 // A bot email that came while the case needed the owner.
 const HELD = "Not answered: the case needs you.";
+const AFTER_PERSON = "Not answered: a person replied.";
 const NEEDS_YOU = "A bot replied and the app needs you.";
 const HAPPENED = {
   bot: NEEDS_YOU,
@@ -35,31 +36,28 @@ export async function handleReply(
   origin: string,
   caseId: string,
   reply: store.NewReply,
+  again?: string,
 ) {
   // Until the first email is approved, nobody has the case's address.
   if ((await store.getEmail(env.DB, caseId)).state === "draft") return;
   const c = (await store.getCase(env.DB, caseId))!;
   const alert = (what: string, note: string) =>
-    alertOwner(send, env, { c, reply, what, note, link: `${origin}/cases/${caseId}` });
+    alertOwner(send, env, { c, reply, what, note, link: `${origin}/cases/${caseId}`, again });
   if (c.state === "person") return alert("Another email arrived after a person replied.", "");
   const { verdict, note, ownAddress } =
     reply.body === NO_TEXT
       ? { verdict: "unsure" as const, note: "There was no text to check.", ownAddress: false }
       : await judge(send, env.ANTHROPIC_API_KEY, reply);
-  await store.recordVerdict(env.DB, caseId, reply.email_id, verdict, note);
+  const outcome = ownAddress ? OWN_ADDRESS : undefined;
+  await store.recordVerdict(env.DB, caseId, reply.email_id, verdict, note, outcome);
   if (ownAddress) {
-    await store.recordOutcome(env.DB, caseId, reply.email_id, OWN_ADDRESS, true);
     return alert(HAPPENED[verdict], `${note}\n\n${OWN_ADDRESS}\n\n${ownAddressMessage(c)}`);
   }
   if (verdict === "unsure") {
-    await store.askQuestion(env.DB, caseId, reply.email_id, UNSURE_QUESTION);
     return alert(HAPPENED.unsure, `${note}\n\n${UNSURE_QUESTION}`);
   }
   if (verdict !== "bot") return alert(HAPPENED[verdict], note);
-  // Before answering: only a `waiting` case gets an automatic reply.
-  if (isFromCompany(reply, c.support_address)) await store.resume(env.DB, caseId);
-  const why = await answerBot(env, send, origin, c, reply);
-  if (why) await alert(NEEDS_YOU, why);
+  await resumeAndAnswer(env, send, origin, c, reply, again);
 }
 
 // After claimAnswer(): answers the email the question was about, or the last one held since.
@@ -74,17 +72,39 @@ export async function answerQuestion(
   const question = (await store.listQuestions(env.DB, caseId)).find((q) => q.id === questionId)!;
   const replies = await store.listReplies(env.DB, caseId);
   const asked = replies.find((r) => r.email_id === question.email_id)!;
+  await answerHeld(env, send, origin, c, asked, questionId);
+}
+
+// Answers a bot email, or the last one held after it, and alerts if the owner is needed.
+export async function answerHeld(
+  env: Env,
+  send: typeof fetch,
+  origin: string,
+  c: store.Case,
+  asked: store.Reply,
+  again: string,
+) {
+  const replies = await store.listReplies(env.DB, c.id);
   const held = replies.filter((r) => r.outcome === HELD && r.received_at >= asked.received_at);
   const reply = held.at(-1) ?? asked;
-  if (reply !== asked) {
-    // No outcome until it is handled, so it is found if handling stops.
-    await store.recordOutcome(env.DB, caseId, reply.email_id, null);
-    await store.recordOutcome(env.DB, caseId, asked.email_id, "Taken up with a later email.");
-  }
+  if (reply !== asked) await store.takeUp(env.DB, c.id, asked.email_id, reply.email_id);
+  await resumeAndAnswer(env, send, origin, c, reply, again);
+}
+
+async function resumeAndAnswer(
+  env: Env,
+  send: typeof fetch,
+  origin: string,
+  c: store.Case,
+  reply: store.NewReply,
+  again?: string,
+) {
+  // Before answering: only a `waiting` case gets an automatic reply.
+  if (isFromCompany(reply, c.support_address)) await store.resume(env.DB, c.id);
   const why = await answerBot(env, send, origin, c, reply);
   if (!why) return;
-  const link = `${origin}/cases/${caseId}`;
-  await alertOwner(send, env, { c, reply, what: NEEDS_YOU, note: why, link, questionId });
+  const link = `${origin}/cases/${c.id}`;
+  await alertOwner(send, env, { c, reply, what: NEEDS_YOU, note: why, link, again });
 }
 
 // Records what became of a bot's email. Returns why the owner is needed, or nothing.
@@ -101,6 +121,8 @@ async function answerBot(
     await record(why, true);
     return why;
   };
+  // One left unfinished can be taken up after a person replied.
+  if (c.state === "person") return record(AFTER_PERSON);
   const answers = await store.listAnswers(env.DB, c.id);
   if (answers.length >= MAX_REPLIES_PER_CASE) return askOwner(STUCK);
   const replies = await store.listReplies(env.DB, c.id);
@@ -134,7 +156,6 @@ async function answerBot(
   }
   if (action === "ask") {
     await store.askQuestion(env.DB, c.id, reply.email_id, text);
-    await record("Asked you.");
     return text;
   }
   const sources = [...theirs, reply].flatMap((r) => [r.subject, r.body]);
@@ -150,12 +171,11 @@ async function answerBot(
   if (!(await store.claimReply(env.DB, c.id, { ...email, answers: reply.email_id }))) {
     // The case may have changed while the AI wrote. The owner already knows why.
     const { state } = (await store.getCase(env.DB, c.id))!;
-    if (state === "person") return record("Not answered: a person replied.");
+    if (state === "person") return record(AFTER_PERSON);
     if (state === "needs_you") return record(HELD);
     const sent = (await store.listAnswers(env.DB, c.id)).length;
     if (sent >= MAX_REPLIES_PER_CASE) return askOwner(STUCK);
     return askOwner("Not answered: the daily limit of emails was reached.");
   }
-  await record("Answered below.");
   await deliver(env, send, origin, c, email, threadHeaders(reply.thread));
 }

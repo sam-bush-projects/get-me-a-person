@@ -12,7 +12,7 @@
       "database_id": "REPLACE_WITH_D1_DATABASE_ID",
     },
   ],
-  // Hourly: follow-ups for silent cases.
+  // Hourly: what a stop left halfway, then follow-ups for silent cases.
   "triggers": { "crons": ["0 * * * *"] },
   // Mail notices per network. Approximate, and counted per Cloudflare location.
   "ratelimits": [

@@ -33,7 +33,8 @@ export async function settle(
   emailId: string,
   result: SendResult,
 ) {
-  await store.recordSend(env.DB, c.id, emailId, result);
+  // False: already recorded, so the owner was told.
+  if (!(await store.recordSend(env.DB, c.id, emailId, result))) return;
   if (result.state !== "sent") {
     await alertOwner(send, env, {
       c,

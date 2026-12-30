@@ -3,9 +3,11 @@ import type { Db } from "../db.js";
 import {
   afterSend,
   afterVerdict,
+  HALFWAY,
   MAX_APPROVALS_PER_HOUR,
   MAX_REPLIES_PER_CASE,
   MAX_SENDS_PER_DAY,
+  UNSURE_QUESTION,
 } from "./domain.js";
 import type { CaseState, EmailState, SendResult, Verdict } from "./domain.js";
 
@@ -67,6 +69,16 @@ export interface Question {
 const DROP_QUESTION = "DELETE FROM questions WHERE case_id = ? AND answer IS NULL";
 // The case needs the owner. `person` stays.
 const NEEDS_OWNER = "UPDATE cases SET state = 'needs_you' WHERE id = ? AND state != 'person'";
+
+const insertQuestion = (db: Db, caseId: string, emailId: string, question: string) =>
+  db
+    .prepare(
+      "INSERT INTO questions (id, case_id, email_id, question, created_at) VALUES (?, ?, ?, ?, ?)",
+    )
+    .bind(crypto.randomUUID(), caseId, emailId, question, new Date().toISOString());
+
+// What started before this and is unfinished was stopped.
+const halfwayAgo = () => new Date(Date.now() - HALFWAY).toISOString();
 
 export async function listCases(db: Db) {
   const query = "SELECT id, company, state FROM cases ORDER BY created_at DESC";
@@ -148,7 +160,7 @@ export async function claimReply(
   email: Pick<Email, "id" | "to_address" | "subject" | "body"> & { answers: string },
 ) {
   const now = new Date().toISOString();
-  const { meta } = await db
+  const insert = db
     .prepare(
       `INSERT INTO emails
         (id, case_id, to_address, subject, body, state, created_at, claimed_at, answers)
@@ -170,9 +182,16 @@ export async function claimReply(
       MAX_SENDS_PER_DAY,
       caseId,
       MAX_REPLIES_PER_CASE,
+    );
+  // In the same transaction: a reply with no outcome has no email of ours.
+  const answered = db
+    .prepare(
+      `UPDATE replies SET outcome = 'Answered below.'
+        WHERE case_id = ? AND email_id = ? AND EXISTS (SELECT 1 FROM emails WHERE id = ?)`,
     )
-    .run();
-  return meta.changes === 1;
+    .bind(caseId, email.answers, email.id);
+  const [inserted] = await db.batch([insert, answered]);
+  return inserted!.meta.changes === 1;
 }
 
 // The id names the silence it answers, so two runs at once make one row. Null: nothing to do.
@@ -207,22 +226,29 @@ export async function claimFollowUp(
   return row as { claimed_at: string | null } | null;
 }
 
+// True for only one caller, and only while the email is `sending`.
 export async function recordSend(db: Db, caseId: string, emailId: string, result: SendResult) {
   const state = afterSend(result);
   const reason = result.state === "sent" ? null : result.reason;
   const providerId = result.state === "sent" ? result.providerId : null;
-  await db.batch([
-    db
-      .prepare("UPDATE emails SET state = ?, reason = ?, provider_id = ? WHERE id = ?")
-      .bind(state.email, reason, providerId, emailId),
-    // `waiting` only out of `draft`: a reply judged during a slow send keeps its verdict.
+  const sending = "EXISTS (SELECT 1 FROM emails WHERE id = ? AND state = 'sending')";
+  // `waiting` only out of `draft`: a reply judged during a slow send keeps its verdict.
+  const update =
+    result.state === "sent"
+      ? db
+          .prepare(`UPDATE cases SET state = ? WHERE id = ? AND state = 'draft' AND ${sending}`)
+          .bind(state.case, caseId, emailId)
+      : db.prepare(`${NEEDS_OWNER} AND ${sending}`).bind(caseId, emailId);
+  const [, recorded] = await db.batch([
+    update,
     db
       .prepare(
-        `UPDATE cases SET state = ? WHERE id = ?
-          AND ${result.state === "sent" ? "state = 'draft'" : "state != 'person'"}`,
+        `UPDATE emails SET state = ?, reason = ?, provider_id = ?
+          WHERE id = ? AND state = 'sending'`,
       )
-      .bind(state.case, caseId),
+      .bind(state.email, reason, providerId, emailId),
   ]);
+  return recorded!.meta.changes === 1;
 }
 
 export async function hasSending(db: Db, caseIds: string[]) {
@@ -248,6 +274,28 @@ export async function recordBounce(db: Db, caseId: string, emailId: string, reas
       .bind(reason, emailId),
   ]);
   return bounced!.meta.changes === 1;
+}
+
+// Follow-ups over the daily limit have no `claimed_at`.
+export async function listStaleSends(db: Db) {
+  const query = `SELECT id, case_id, claimed_at FROM emails
+    WHERE state = 'sending' AND coalesce(claimed_at, created_at) < ?`;
+  const { results } = await db.prepare(query).bind(halfwayAgo()).all();
+  return results as { id: string; case_id: string; claimed_at: string | null }[];
+}
+
+// Replies whose handling stopped, oldest first. One statement, so two runs never take the same one.
+// One from before the first email was approved did not stop: it is never handled.
+export async function claimUnfinished(db: Db) {
+  const query = `UPDATE replies SET handling_since = ?
+    WHERE handling_since < ?
+      AND ((verdict IS NULL AND alerted_at IS NULL) OR (verdict = 'bot' AND outcome IS NULL))
+      AND EXISTS (SELECT 1 FROM emails e WHERE e.case_id = replies.case_id
+        AND e.answers IS NULL AND e.follow_up = 0 AND e.claimed_at <= handling_since)
+    RETURNING *`;
+  const { results } = await db.prepare(query).bind(new Date().toISOString(), halfwayAgo()).all();
+  const claimed = results as (Reply & { case_id: string })[];
+  return claimed.sort((a, b) => a.received_at.localeCompare(b.received_at));
 }
 
 export async function listWaiting(db: Db) {
@@ -278,16 +326,14 @@ export async function goOn(db: Db, caseId: string) {
   ]);
 }
 
-// Replaces the case's open question.
+// Replaces the case's open question, about a `bot` email.
 export async function askQuestion(db: Db, caseId: string, emailId: string, question: string) {
-  const insert = `INSERT INTO questions (id, case_id, email_id, question, created_at)
-    VALUES (?, ?, ?, ?, ?)`;
+  const asked = "UPDATE replies SET outcome = 'Asked you.' WHERE case_id = ? AND email_id = ?";
   await db.batch([
     db.prepare(DROP_QUESTION).bind(caseId),
-    db
-      .prepare(insert)
-      .bind(crypto.randomUUID(), caseId, emailId, question, new Date().toISOString()),
+    insertQuestion(db, caseId, emailId, question),
     db.prepare(NEEDS_OWNER).bind(caseId),
+    db.prepare(asked).bind(caseId, emailId),
   ]);
 }
 
@@ -311,10 +357,10 @@ export async function claimAnswer(db: Db, caseId: string, questionId: string, an
       .bind(answer, new Date().toISOString(), caseId, questionId, caseId),
     db
       .prepare(
-        `UPDATE replies SET verdict = 'bot', outcome = NULL
+        `UPDATE replies SET verdict = 'bot', outcome = NULL, handling_since = ?
           WHERE case_id = ? AND email_id = (SELECT email_id ${open}) AND ${waiting}`,
       )
-      .bind(caseId, questionId, caseId, caseId),
+      .bind(new Date().toISOString(), caseId, questionId, caseId, caseId),
     db
       .prepare(
         `UPDATE questions SET answer = ?
@@ -349,8 +395,8 @@ export async function addReply(db: Db, caseIds: string[], r: NewReply) {
     .prepare(
       `INSERT INTO replies
         (case_id, email_id, from_address, subject, body, attachments, received_at,
-          authenticated, thread)
-        SELECT value, ?, ?, ?, ?, ?, ?, ?, ? FROM json_each(?) WHERE true
+          authenticated, thread, handling_since)
+        SELECT value, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM json_each(?) WHERE true
         ON CONFLICT DO NOTHING RETURNING case_id`,
     )
     .bind(
@@ -362,31 +408,48 @@ export async function addReply(db: Db, caseIds: string[], r: NewReply) {
       r.received_at,
       r.authenticated,
       r.thread,
+      new Date().toISOString(),
       JSON.stringify(caseIds),
     )
     .all();
   return (results as { case_id: string }[]).map((row) => row.case_id);
 }
 
-// `person` is final: a verdict that arrives late never replaces it.
+// `person` is final: a verdict that arrives late never replaces it. An `outcome` here needs the
+// owner. Without one, an `unsure` email asks them.
 export async function recordVerdict(
   db: Db,
   caseId: string,
   emailId: string,
   verdict: Verdict,
   note: string,
+  outcome?: string,
 ) {
-  const state = afterVerdict(verdict);
-  const statements = [
-    db
-      .prepare("UPDATE replies SET verdict = ?, note = ? WHERE case_id = ? AND email_id = ?")
-      .bind(verdict, note, caseId, emailId),
-  ];
+  const state = afterVerdict(verdict) ?? (outcome ? "needs_you" : null);
+  const query = `UPDATE replies SET verdict = ?, note = ?, outcome = ?
+    WHERE case_id = ? AND email_id = ?`;
+  const statements = [db.prepare(query).bind(verdict, note, outcome ?? null, caseId, emailId)];
   if (state) {
     const query = "UPDATE cases SET state = ? WHERE id = ? AND state != 'person'";
     statements.push(db.prepare(query).bind(state, caseId), db.prepare(DROP_QUESTION).bind(caseId));
   }
+  if (verdict === "unsure" && !outcome) {
+    statements.push(insertQuestion(db, caseId, emailId, UNSURE_QUESTION));
+  }
   await db.batch(statements);
+}
+
+// The owner's answer goes to the email held since. No outcome until it is handled, so it is
+// found if handling stops.
+export async function takeUp(db: Db, caseId: string, askedId: string, heldId: string) {
+  const held = `UPDATE replies SET outcome = NULL, handling_since = ?
+    WHERE case_id = ? AND email_id = ?`;
+  const asked = `UPDATE replies SET outcome = 'Taken up with a later email.'
+    WHERE case_id = ? AND email_id = ?`;
+  await db.batch([
+    db.prepare(held).bind(new Date().toISOString(), caseId, heldId),
+    db.prepare(asked).bind(caseId, askedId),
+  ]);
 }
 
 // What became of a `bot` email, and with `needsOwner` also the case: never over `person`.
@@ -394,7 +457,7 @@ export async function recordOutcome(
   db: Db,
   caseId: string,
   emailId: string,
-  outcome: string | null,
+  outcome: string,
   needsOwner = false,
 ) {
   const query = "UPDATE replies SET outcome = ? WHERE case_id = ? AND email_id = ?";
