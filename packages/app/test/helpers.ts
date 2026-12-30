@@ -220,6 +220,8 @@ export function incoming(app: App, changes: Record<string, unknown> = {}) {
     text: "We are looking into it." as string | null,
     html: null as string | null,
     created_at: "2026-02-01T10:00:00.000Z",
+    message_id: "<in-1@example.org>",
+    headers: {} as Record<string, string>,
     authentication: { spf: "pass", dkim: "pass", dmarc: "pass" },
     ...changes,
   };

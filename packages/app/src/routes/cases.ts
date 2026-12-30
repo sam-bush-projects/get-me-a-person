@@ -1,10 +1,8 @@
 import type { Env } from "../app.js";
-import { canGoOn, caseAddress, firstEmail } from "../cases/domain.js";
-import { isPlainAddress, withAssistantLine } from "../cases/domain.js";
+import { deliver } from "../cases/deliver.js";
+import { canGoOn, caseAddress, firstEmail, isPlainAddress } from "../cases/domain.js";
 import { hasForbiddenNumber } from "../cases/facts.js";
 import * as store from "../cases/store.js";
-import { alertOwner } from "../email/alerts.js";
-import { sendEmail } from "../email/resend.js";
 import { casePage, homePage, html, newCasePage, page } from "../pages.js";
 
 async function readForm(request: Request) {
@@ -60,24 +58,8 @@ async function approve(request: Request, env: Env, send: typeof fetch, c: store.
   if (hasForbiddenNumber(body)) return refused(NUMBER);
   const email = await store.getEmail(env.DB, c.id);
   if (await store.claimDraft(env.DB, email.id, body)) {
-    const result = await sendEmail(send, env.RESEND_API_KEY, {
-      id: email.id,
-      from: c.address,
-      to: email.to_address,
-      subject: email.subject,
-      text: withAssistantLine(body),
-    });
-    await store.recordSend(env.DB, c.id, email.id, result);
-    if (result.state !== "sent") {
-      await alertOwner(send, env, {
-        c,
-        emailId: email.id,
-        what:
-          result.state === "failed" ? "Your email was not sent." : "Your email may have been sent.",
-        note: result.reason,
-        link: `${new URL(request.url).origin}/cases/${c.id}`,
-      });
-    }
+    const { origin } = new URL(request.url);
+    await deliver(env, send, origin, c, { ...email, body });
   } else if ((await store.getEmail(env.DB, c.id)).state === "draft") {
     return refused(LIMIT, 429);
   }
@@ -102,7 +84,8 @@ export async function caseRoutes(request: Request, env: Env, send: typeof fetch)
   const found = id ? await store.getCase(env.DB, id) : null;
   if (found && method === "GET" && !action) {
     const email = await store.getEmail(env.DB, found.id);
-    return casePage(found, email, await store.listReplies(env.DB, found.id));
+    const replies = await store.listReplies(env.DB, found.id);
+    return casePage(found, email, replies, await store.listAnswers(env.DB, found.id));
   }
   if (found && method === "POST" && action === "/approve") {
     return approve(request, env, send, found);

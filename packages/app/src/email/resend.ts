@@ -15,6 +15,7 @@ export interface Message {
   to: string;
   subject: string;
   text: string;
+  headers?: Record<string, string> | undefined;
 }
 
 // Reasons are fixed text and a status code: never email text, addresses or keys.
@@ -53,6 +54,16 @@ export async function sendEmail(
     : { state: "uncertain", reason: "The email service's answer could not be read." };
 }
 
+// `<...>` in printable ASCII, so no white space. Their ids are only copied if they look like one.
+const MESSAGE_ID = /<[!-;=?-~]+>/g;
+
+// Their last 20 references, then their own id. Empty without a usable id of their own.
+function thread(references: unknown, messageId: unknown) {
+  const ids = (text: unknown) => (typeof text === "string" ? (text.match(MESSAGE_ID) ?? []) : []);
+  const [own] = ids(messageId);
+  return own ? [...ids(references).slice(-20), own].join(" ") : "";
+}
+
 // The notice has no body. Null on any failure or unusable answer, so the notice comes again.
 export async function fetchReceived(send: typeof fetch, apiKey: string, id: string) {
   try {
@@ -64,6 +75,7 @@ export async function fetchReceived(send: typeof fetch, apiKey: string, id: stri
     const { from, subject, text, html, attachments, created_at } = answer ?? {};
     if (typeof from !== "string") return null;
     const checks = answer?.authentication as { dkim?: unknown; dmarc?: unknown } | null;
+    const headers = answer?.headers as { references?: unknown } | null;
     const time = new Date(typeof created_at === "string" ? created_at : NaN).getTime();
     return {
       from_address: from,
@@ -74,8 +86,10 @@ export async function fetchReceived(send: typeof fetch, apiKey: string, id: stri
           : htmlToText(typeof html === "string" ? html : "") || NO_TEXT,
       attachments: Array.isArray(attachments) ? attachments.length : 0,
       received_at: new Date(Number.isNaN(time) ? Date.now() : time).toISOString(),
-      // SPF alone does not show that the From domain sent it.
+      // `dkim` passes only if the signing domain matches From. SPF alone proves nothing about it.
+      // https://resend.com/docs/api-reference/emails/retrieve-received-email
       authenticated: checks?.dkim === "pass" || checks?.dmarc === "pass" ? 1 : 0,
+      thread: thread(headers?.references, answer?.message_id),
     };
   } catch {
     return null;

@@ -40,7 +40,7 @@ A company's support email is answered by a bot, and getting past it takes many r
   - `unsure`, or anything the facts don't cover: ask the owner. Send nothing until they answer.
   - After a `person`, each later email on the case is sent to the owner too, without asking the AI.
   - A company that insists on the owner's own address: ask the owner, with a ready message to send from it.
-- **Sender check:** before an automatic reply, plain code checks that the email really came from the company: it passed the mail server's sender check and is from the support address's own domain. When the app can't tell, it sends nothing and asks the owner. Not yet confirmed by the maintainer.
+- **Sender check:** before an automatic reply, plain code checks that the email really came from the company: it passed the mail server's sender check and is from the support address's own domain, a subdomain of it or its parent. When the app can't tell, it sends nothing and asks the owner. Not yet confirmed by the maintainer.
 - **Never agrees:** a reply never accepts an offer, agrees to terms or claims to be the owner. The AI is told so. AC-22 tests it on samples; plain code can't prove it for every email.
 - **Replies go** to the address that wrote last on the case. A follow-up goes there too, or to the support address if nobody has written.
 - **Reply check:** before a reply is sent, plain code blocks it if it has a number, email address or link that is not in the owner's problem or facts, or the company's emails.
