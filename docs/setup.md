@@ -84,7 +84,7 @@ Status line: the project `statusLine` replaces your own. To keep yours, set `sta
 
 ## App deployment
 
-None of these is needed until slice 8's deploy. Run `wrangler` in `packages/app`. Keep real IDs, domains and emails out of this public repo.
+None of these is needed until slice 9's deploy. Run `wrangler` in `packages/app`. Keep real IDs, domains and emails out of this public repo.
 
 | Step                       | Command (human)                                                                                                                                             | Verify                                                        | State   |
 | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- | ------- |
@@ -92,6 +92,7 @@ None of these is needed until slice 8's deploy. Run `wrangler` in `packages/app`
 | The site's address         | Give the Worker a custom domain in the Cloudflare dashboard (`workers.dev` is off)                                                                          | The address answers, with 403 before sign-in is set up        | pending |
 | Cloudflare Access          | Zero Trust, Access: add a self-hosted application for that address, allowing only your email. Copy its audience (AUD) tag                                   | Opening the address asks you to sign in                       | pending |
 | Worker secrets for sign-in | `npx wrangler secret put <name>` for `TEAM_DOMAIN` (`https://<team>.cloudflareaccess.com`, no trailing slash), `POLICY_AUD` (the AUD tag) and `OWNER_EMAIL` | `npx wrangler secret list` names all three                    | pending |
+| Sending domain             | Choose the domain cases send from (ask the maintainer before any DNS change). `npx wrangler secret put MAIL_DOMAIN`                                         | `npx wrangler secret list` names it                           | pending |
 
 ## Pending live procedures
 
@@ -131,6 +132,6 @@ A spec stays `approved (… pending after merge)` until these are recorded in it
 | retro-collect-accuracy | AC-5        | `pnpm retro:collect --since 2026-12-13` after merge, `gh` signed in               | done 2026-12-26                                     |
 | commit-conventions     | AC-7        | The Require `pr-title` row (above), then a draft PR with a bad title, after merge | done 2026-12-26 (PR 122)                            |
 | usage-handoff          | AC-6        | Trusted local Pro or Max session, after merge. `check` is red at 1: restore it    | done 2026-12-26                                     |
-| email-case-loop        | AC-18       | The app deployed and a second mailbox, after slice 8 merges                       | pending                                             |
-| email-case-loop        | AC-19       | A Claude API key, after slice 4 merges                                            | pending                                             |
-| email-case-loop        | AC-22       | A Claude API key, after slice 5 merges                                            | pending                                             |
+| email-case-loop        | AC-18       | The app deployed and a second mailbox, after slice 9 merges                       | pending                                             |
+| email-case-loop        | AC-19       | A Claude API key, after slice 5 merges                                            | pending                                             |
+| email-case-loop        | AC-22       | A Claude API key, after slice 6 merges                                            | pending                                             |

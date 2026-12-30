@@ -17,7 +17,7 @@ Reviewed 2026-12-27 by the main session, updated 2026-12-29. Paths are under `pa
 **Sign-in and forms**
 
 - Verify `Cf-Access-Jwt-Assertion` with `jose`: issuer, audience, RS256, required `exp`. Then compare `email` with `OWNER_EMAIL`, ignoring case. An empty setting means 403.
-- This runs before routing. Only slice 3's mail webhook goes around it, and that relies on its signature.
+- This runs before routing. Only slice 4's mail webhook goes around it, and that relies on its signature.
 - Every method except GET and HEAD needs an `Origin` equal to the request's own origin. GET changes nothing.
 - Pages send `Referrer-Policy: same-origin`. Never `no-referrer`: browsers then send `Origin: null` on forms.
 - `workers_dev` and preview URLs stay off.
@@ -26,19 +26,20 @@ Reviewed 2026-12-27 by the main session, updated 2026-12-29. Paths are under `pa
 
 - Approval runs one update, `draft` to `sending`, saving the approved text. Only the request that changed a row calls Resend, with the email id as `Idempotency-Key`.
 - Accepted: `sent`, case `waiting`. A 4xx except 408 and 409: `failed`, `needs_you`. Timeout, network error, 5xx, 408, 409 or an unreadable answer: `uncertain`, `needs_you`; the page says it may have been sent.
-- No automatic retry and no retry button before slice 7. Reasons never hold email text, addresses or keys.
+- No automatic retry and no retry button before slice 8. Reasons never hold email text, addresses or keys.
 - The assistant line is added by the domain when sending, so an edit can't remove it.
 
 **Slices, files in order**
 
 1. `package.json` (`jose`), `tsconfig.json`, `vitest.config.ts`; `test/helpers.ts` (a D1 fake on `node:sqlite` that runs the real migrations; keys made at run time), `test/access.test.ts`; `migrations/0001_cases.sql`, `src/db.ts`, `src/auth/access.ts`, `src/pages.ts` (escapes by default, security headers), `src/cases/store.ts`, `src/app.ts`, `src/worker.ts`, `wrangler.jsonc`; `AGENTS.md` files, `docs/setup.md`, `.github/security-paths.txt`.
-2. `test/cases.test.ts`; `src/cases/domain.ts`, `src/cases/store.ts`, `src/email/resend.ts`, `src/routes/cases.ts`, `src/pages.ts`.
-3. `test/inbound.test.ts`, `test/pages.test.ts`; a migration, `src/email/webhook.ts`, `src/routes/inbound.ts`. The notice has no body: fetch it from Resend, and return an error if that fails so the notice comes again. Rate limit before the database (AC-20).
-4. `test/replies.test.ts`, 8 invented samples; `src/ai/judge.ts`, `src/cases/handle-email.ts`, `src/email/alerts.ts`, a `samples` script.
-5. `test/reply-check.test.ts`, more in `replies.test.ts` and AC-5's second reply; `src/cases/reply-check.ts`, thread headers. The claim fails once the case is `person`, or after 50 emails in a day (AC-21).
-6. `test/questions.test.ts`, `test/facts.test.ts`, `test/replies-limit.test.ts`; count replies inside the claim. The number check covers the create form too.
-7. `test/follow-ups.test.ts`, `test/send-failures.test.ts`; a cron trigger, bounce notices, emails left in `sending`.
-8. `test/take-over.test.ts`, `test/close.test.ts`; copy the outcome and delete in one batch.
+2. `test/cases.test.ts`, `test/pages.test.ts`; `0002_emails.sql`, `src/cases/domain.ts`, `src/cases/store.ts`, `src/routes/cases.ts`, `src/pages.ts`.
+3. More in `test/cases.test.ts`; `src/email/resend.ts`, and the approve action in the same files as slice 2.
+4. `test/inbound.test.ts`, `test/pages.test.ts`; a migration, `src/email/webhook.ts`, `src/routes/inbound.ts`. The notice has no body: fetch it from Resend, and return an error if that fails so the notice comes again. Rate limit before the database (AC-20).
+5. `test/replies.test.ts`, 8 invented samples; `src/ai/judge.ts`, `src/cases/handle-email.ts`, `src/email/alerts.ts`, a `samples` script.
+6. `test/reply-check.test.ts`, more in `replies.test.ts` and AC-5's second reply; `src/cases/reply-check.ts`, thread headers. The claim fails once the case is `person`, or after 50 emails in a day (AC-21).
+7. `test/questions.test.ts`, `test/facts.test.ts`, `test/replies-limit.test.ts`; count replies inside the claim. The number check is `src/cases/facts.ts`, from slice 2.
+8. `test/follow-ups.test.ts`, `test/send-failures.test.ts`; a cron trigger, bounce notices, emails left in `sending`.
+9. `test/take-over.test.ts`, `test/close.test.ts`; copy the outcome and delete in one batch.
 
 **Slice 1 interfaces**
 
@@ -49,34 +50,49 @@ Reviewed 2026-12-27 by the main session, updated 2026-12-29. Paths are under `pa
 
 **From the spec's last review** (each is a clarification in the slice's own PR)
 
-- Slice 2: refuse card and Social Security numbers in the problem and the edited first email.
-- Slice 4: how the owner moves on from `needs you`; a second email after a person replied alerts the owner. Also `test/alerts.test.ts`.
-- Slices 4 and 5: a sample that tries to instruct the AI. Slice 5 also needs the `samples:replies` script and the code that writes the reply.
-- Slices 6 and 8: an answer or take-over submitted twice sends once.
-- Slice 7: follow-ups stay silent while a case is `needs you` or stuck.
-- Slice 8: the exact commands for AC-18.
+- Slices 2 and 3: refuse card and Social Security numbers, in the new case form (done) and in the edited first email.
+- Slice 5: how the owner moves on from `needs you`; a second email after a person replied alerts the owner. Also `test/alerts.test.ts`.
+- Slices 5 and 6: a sample that tries to instruct the AI. Slice 6 also needs the `samples:replies` script and the code that writes the reply.
+- Slices 7 and 9: an answer or take-over submitted twice sends once.
+- Slice 8: follow-ups stay silent while a case is `needs you` or stuck.
+- Slice 9: the exact commands for AC-18.
 
-**Risks:** `AGENTS.md` is 35 bytes under its cap: trim it before adding to it. Unit tests use a D1 fake because it runs the real SQL with no Docker; it is not D1, so the first deployed case is the real check. Golden slice lines move to this package in a separate PR after slice 2.
+**Slices 2 and 3 in detail** (reviewed 2026-12-30)
+
+Slice 2 is everything up to a saved draft, shown read-only. Slice 3 adds the approve route, the text box, `src/email/resend.ts`, the send states, `RESEND_API_KEY` (with its `docs/setup.md` row) and `deps.fetch`.
+
+- Migration `0002_emails.sql`: `emails` with `id`, `case_id`, `to_address`, `subject`, `body`, `state`, `created_at`. Slice 3's migration adds `reason` and `provider_id` (Resend's id), both null at first. `Db` and `fakeD1()` gain `batch()`, one transaction as in D1.
+- Routes, in `src/routes/cases.ts`: `GET /cases/new` (form), `POST /cases` (saves the case and its draft in one batch, then 303 to the case), `GET /cases/<id>` (the page), `POST /cases/<id>/approve` (form field `body`, then 303 back to the case). `/` links to the form and to each case. An unknown id is 404.
+- Form fields: `company`, `support_address`, `problem`, `facts` (optional). Trimmed, line ends made `\n`. A missing field, or an address that is not exactly one plain address, is 400 with a message and nothing saved. An empty approved body is 400 and the email stays a draft. The form says never to enter a password.
+- `src/cases/domain.ts` (pure): the states, `caseAddress(domain)` (`case-` and 32 random hex characters), `firstEmail()`, `withAssistantLine(body)`, and the rule from a send result to the email and case states.
+- The assistant line says the writer is an automated assistant writing for a customer. It never names the owner; they can put a name in the facts. The case page shows it above the text box, outside the editable text.
+- `src/email/resend.ts`: `sendEmail()` posts text only to `https://api.resend.com/emails` with `Authorization`, `Idempotency-Key` (the email id) and `User-Agent` (Resend answers 403 without one), and a 10 second timeout. It returns `sent` with the id, `failed` or `uncertain`, each with a fixed reason and at most the status code.
+- `Env` gains `RESEND_API_KEY` and `MAIL_DOMAIN`. If either is empty, creating or approving answers 500 with a message naming the setting; nothing is saved or claimed.
+- `handle()`'s `deps` gains `fetch`. `worker.ts` passes `(input, init) => fetch(input, init)`: Workers refuse `fetch` called as a method of another object.
+- Tests: `test/cases.test.ts` drives `handle()` with a fake `fetch` that records calls. AC-2: nothing sent on create or on viewing; the one send's from, to, key, text; an edited text is sent and still has the line; each failure kind sets the states and reason. AC-3: approvals one after the other and at the same time (the first still sending) make one call, also after `failed` and `uncertain`. `test/access.test.ts` gains AC-1 cases for the new routes and a post with our `Origin` but no sign-in; those are guards and pass already.
+
+**Risks:** `AGENTS.md` is 9 bytes under its cap: trim it before adding to it. Unit tests use a D1 fake because it runs the real SQL with no Docker; it is not D1, so the first deployed case is the real check. Golden slice lines move to this package in a separate PR after slice 3.
 
 ## Slices
 
-| #   | State       | Branch           | PR  |
-| --- | ----------- | ---------------- | --- |
-| 1   | in review   | feat/app-sign-in |     |
-| 2   | not started |                  |     |
-| 3   | not started |                  |     |
-| 4   | not started |                  |     |
-| 5   | not started |                  |     |
-| 6   | not started |                  |     |
-| 7   | not started |                  |     |
-| 8   | not started |                  |     |
+| #   | State       | Branch                       | PR  |
+| --- | ----------- | ---------------------------- | --- |
+| 1   | merged      | feat/app-sign-in             | 9   |
+| 2   | in review   | claude/project-thread-8c03va |     |
+| 3   | not started |                              |     |
+| 4   | not started |                              |     |
+| 5   | not started |                              |     |
+| 6   | not started |                              |     |
+| 7   | not started |                              |     |
+| 8   | not started |                              |     |
+| 9   | not started |                              |     |
 
 ## Next session
 
-Start line: `Build slice 2 of docs/specs/email-case-loop.md`, in a new session from latest main.
+Start line: `Build slice 3 of docs/specs/email-case-loop.md`, in a new session from latest main.
 
-Now: branch feat/app-sign-in, uncommitted none, last `pnpm check` passed, next action merge slice 1's PR.
+Now: branch claude/project-thread-8c03va, uncommitted none, last `pnpm check` passed, next action merge slice 2's PR.
 
-Read: the spec, `packages/app/AGENTS.md`, `packages/app/test/helpers.ts`.
+Read: the spec, `packages/app/AGENTS.md`, `packages/app/test/helpers.ts`, `packages/app/src/routes/cases.ts`.
 
-Lessons: Node 26 is required (`.nvmrc`); a cloud container may have an older one. Slice 1 came to about 450 lines against 390 estimated, so plan slice 2 tightly.
+Lessons: Node 26 is required (`.nvmrc`); a cloud container may have an older one. Tests are about half of a slice's core lines, so plan source at under 250. Read this whole file before writing tests: "From the spec's last review" adds rules the criteria don't show.

@@ -4,7 +4,7 @@ An app that gets you past an email support bot to a real person.
 
 When a company's support email is answered by a bot, the app does the back-and-forth for you and alerts you when a real person replies. Phone calls come later.
 
-**Status:** no product code yet, only the development harness. Next is the smallest version, for the maintainer alone ([spec](docs/specs/email-case-loop.md)).
+**Status:** building the smallest version, for the maintainer alone, in [`packages/app`](packages/app/AGENTS.md). Nothing is deployed yet ([spec](docs/specs/email-case-loop.md)).
 
 - What we are building, and why: [`docs/briefs/get-me-a-person.md`](docs/briefs/get-me-a-person.md)
 - How agents work here: [`AGENTS.md`](AGENTS.md)
