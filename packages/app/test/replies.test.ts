@@ -251,13 +251,14 @@ describe("email-case-loop", () => {
   it("AC-6: the writer gets earlier emails oldest first, without a failed one of ours", async () => {
     const c = await sentCase();
     c.mail.writer = written("reply", "Please have a person reply.");
-    const body = incoming(c, { from: COMPANY, text: "FIRST-IN", created_at: "2030-01-01" });
+    const later = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString();
+    const body = incoming(c, { from: COMPANY, text: "FIRST-IN", created_at: later(1) });
     const fetched = c.mail.answer;
     let calls = 0; // the fetch of their email, then our reply, which is refused
     c.mail.answer = async () => (++calls === 2 ? Response.json({}, { status: 422 }) : fetched());
     await postNotice(c, body);
     await c.post(`${c.path}/wait`, {});
-    await receive(c, { id: "in_2", from: COMPANY, created_at: "2030-01-02" });
+    await receive(c, { id: "in_2", from: COMPANY, created_at: later(2) });
     const sent = JSON.parse(c.mail.writerCalls[1]!.init.body as string);
     expect(JSON.parse(sent.messages[0].content).earlier).toEqual([
       { from: "us", text: c.draft },
