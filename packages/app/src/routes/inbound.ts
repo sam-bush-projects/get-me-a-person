@@ -33,7 +33,8 @@ function readNotice(rawBody: string) {
   const addresses = fields
     .flat()
     .flatMap((a) => (typeof a === "string" ? (a.match(/case-[0-9a-f]{32}@[\w.-]+/gi) ?? []) : []));
-  return addresses.length ? { id, addresses, reason } : null;
+  const to = [data?.to].flat().filter((a) => typeof a === "string");
+  return addresses.length ? { id, addresses, to, reason } : null;
 }
 
 /** The mail notice: no sign-in, so the signature is the check. Answers hold a status only. */
@@ -52,7 +53,8 @@ export async function inbound(request: Request, env: Env, send: typeof fetch) {
   if (!caseIds.length) return answer(200);
   const { origin } = new URL(request.url);
   if (notice.reason) {
-    return answer(await handleBounce(env, send, origin, caseIds, notice.id, notice.reason));
+    const { id, to, reason } = notice;
+    return answer(await handleBounce(env, send, origin, caseIds, id, to, reason));
   }
   const email = await fetchReceived(send, env.RESEND_API_KEY, notice.id);
   if (!email) return answer(502);

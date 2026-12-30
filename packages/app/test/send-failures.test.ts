@@ -113,6 +113,44 @@ describe("email-case-loop", () => {
     expect(open).toEqual([]);
   });
 
+  it.each(["first", "answer", "follow-up"] as const)(
+    "AC-14: a bounce of the %s email after an unclear send, also after Go on waiting",
+    async (kind) => {
+      const { c, send } = await aboutToSend(kind);
+      const real = c.mail.fetch;
+      // Only what goes out from the case's address gets an unclear answer.
+      c.mail.fetch = async (input, init = {}) => {
+        const response = await real(input, init);
+        const ours = init.method === "POST" && String(init.body).includes(`"from":"${c.address}"`);
+        return ours ? new Response("{}", { status: 500 }) : response;
+      };
+      await send();
+      const email = c.rows("emails").at(-1)!;
+      expect([email.state, alerts(c).length]).toEqual(["uncertain", 1]);
+      await c.post(`${c.path}/wait`, {});
+      const others = c.rows("emails").slice(0, -1);
+      for (let i = 0; i < 2; i++) {
+        const args = ["email.bounced", "re_lost", c.address, undefined, email.to_address] as const;
+        expect((await failureNotice(c, ...args)).status).toBe(200);
+      }
+      const bounced = { ...email, state: "failed", reason: BOUNCED, provider_id: "re_lost" };
+      expect(c.rows("emails")).toEqual([...others, bounced]);
+      expect(state(c)).toBe("needs_you");
+      // A key of its own: the unclear send's alert used the first one.
+      expect(lost(c).map((a) => a.key)).toEqual([`alert-${email.id}-bounced`]);
+      await neverRetried(c);
+    },
+  );
+
+  it("AC-14: a notice about another address does not touch an unclear send", async () => {
+    const c = await newCase();
+    c.mail.answer = async () => new Response("{}", { status: 500 });
+    await c.approve();
+    c.env.DB.sql.exec("UPDATE emails SET to_address = 'other@example.com'");
+    expect((await failureNotice(c, "email.bounced", "re_lost")).status).toBe(200);
+    expect([c.rows("emails")[0]!.state, lost(c).length]).toEqual(["uncertain", 0]);
+  });
+
   it("AC-14: a notice that is forged, unknown or about an alert changes nothing", async () => {
     const c = await sentCase();
     const before = [c.rows("cases"), c.rows("emails")];

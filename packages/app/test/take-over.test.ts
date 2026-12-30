@@ -200,6 +200,17 @@ describe("email-case-loop", () => {
     },
   );
 
+  it("AC-15: marking an email after a person replied changes nothing", async () => {
+    const c = await sentCase();
+    await receive(c, { from: COMPANY });
+    c.mail.ai = judged("person");
+    await receive(c, { id: "in_2", from: "kim@example.com" });
+    c.env.DB.sql.exec("UPDATE cases SET alert_due = '2026-02-01'");
+    const before = [c.rows("cases"), c.rows("replies")];
+    for (const id of ["in_1", "in_2"]) await mark(c, id);
+    expect([c.rows("cases"), c.rows("replies")]).toEqual(before);
+  });
+
   it.each([
     ["reply", "Please have a person reply."],
     ["reply", "Your code is 999."],

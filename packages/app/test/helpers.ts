@@ -304,8 +304,9 @@ export const failureNotice = (
   email_id: string,
   from = app.address,
   headers?: Record<string, string>,
+  to = "help@example.com",
 ) => {
   const detail = { message: "NOTICE-TEXT", reason: "NOTICE-TEXT" };
-  const data = { email_id, from, to: ["help@example.com"], bounce: detail, failed: detail };
+  const data = { email_id, from, to: [to], bounce: detail, failed: detail };
   return postNotice(app, JSON.stringify({ type, data: { ...data, suppressed: detail } }), headers);
 };

@@ -187,7 +187,7 @@ Built together, then split at the cap (816 lines). Slice 12 is bounces (AC-14), 
 - (13) No criterion covers a stop. Its tests are `test/recover.test.ts`, named after the criterion each one keeps true. A stop is made by throwing from the fake fetch or database, or by setting the row as the stop leaves it; the clock is moved with fake timers. AC-14: an email left in `sending` (first, answer, follow-up) is `uncertain`, one alert, no email to the company; under 10 minutes nothing happens; the daily-limit follow-up. AC-5: an unjudged reply is judged and answered once, also with two runs at once. AC-10: a stop after the owner's answer, with and without a held email. AC-7: a second email after a person. AC-25: a stop before the alert, for `needs_you`, `stuck` and `person`; a refused alert is tried again and then not again; nothing after "Go on waiting". One case that throws doesn't stop the next.
 - `test/send-failures.test.ts`, AC-14: each notice type; first email, answer and follow-up; twice; a bad signature; an unknown id; an alert's own bounce; before the send is recorded; `person` stays; no follow-up after it; no notice text on the page or in the alert.
 - After a first email that bounced, the owner can "Go on waiting": `canGoOn()` accepts a `failed` email with a `provider_id`, since it was sent. The page says "Not delivered." for it. A refused one has no `provider_id` and no button.
-- Known and left: an alert that bounces is not noticed; an `uncertain` email has no `provider_id`, so its bounce is not matched (the owner was already told; see Next session); while a case has an email left in `sending`, an unmatched notice for it answers 503 until slice 13 settles that email.
+- Known and left: an alert that bounces is not noticed; an `uncertain` email has no `provider_id`, so its bounce is matched by case and address (`findUnclear()`, built after slice 15); while a case has an email left in `sending`, an unmatched notice for it answers 503 until slice 13 settles that email.
 
 **Slice 15 in detail** (reviewed 2026-12-30)
 
@@ -230,18 +230,14 @@ Split at the plan: closing (AC-16) and the live run (AC-18) are slice 16.
 | 12  | merged      | claude/project-thread-zhrhbs | 31  |
 | 13  | merged      | claude/project-thread-y85gci | 32  |
 | 14  | merged      | claude/project-thread-p1oe7i | 33  |
-| 15  | in review   | claude/project-thread-5cpahd |     |
+| 15  | merged      | claude/project-thread-5cpahd | 34  |
 | 16  | not started |                              |     |
 
 ## Next session
 
 Start line: `Build slice 16 of docs/specs/email-case-loop.md`, in a new session from latest main.
 
-Now: branch claude/project-thread-5cpahd, uncommitted none, last `pnpm check` passed, next action merge slice 15's PR, then a small PR of its own from the same thread (the missed bounce below, and the missing tests in `test/recover.test.ts`), then plan and build slice 16. Open: the maintainer has not confirmed the sender check (spec, Behaviour), the "Go on waiting" button (also after a first email that bounced), or the details of slices 10 to 15, such as skipping `mailer-daemon` and `postmaster` (spec, Decisions). Get the answers before the first real case (slice 16).
-
-Not settled, before the first real case: a bounce is missed when the send result was unclear (`uncertain`), because the app has no Resend id for that email. If the owner then presses "Go on waiting", a follow-up can go to the same dead address. An email that slice 13 settles as `uncertain` is one of these too.
-
-Missing tests: a stop right before the alert after a bounce, a refused send, the writer's question and the 6-reply limit. The code is shared with the stops that are tested.
+Now: branch claude/project-thread-5cpahd, uncommitted none, last `pnpm check` passed, next action merge the PR for the missed bounce, then plan and build slice 16. Open: the maintainer has not confirmed the sender check (spec, Behaviour), the "Go on waiting" button (also after a first email that bounced), the rule for a bounce after an unclear send, or the details of slices 10 to 15, such as skipping `mailer-daemon` and `postmaster` (spec, Decisions). Get the answers before the first real case (slice 16).
 
 Slice 16 has only notes (above). Plan it in detail first, and review it as the main session.
 

@@ -4,7 +4,7 @@ import { followUpAll } from "../src/cases/follow-up.js";
 import { recoverAll } from "../src/cases/recover.js";
 import { aboutToSend, alerts, answer, botCase, COMPANY, judged, later } from "./helpers.js";
 import { newCase, outbox, receive, RECORD_SEND, replies, sentCase, SITE } from "./helpers.js";
-import { questionId, stopAt, written } from "./helpers.js";
+import { failureNotice, questionId, stopAt, written } from "./helpers.js";
 
 type App = Awaited<ReturnType<typeof newCase>>;
 
@@ -173,6 +173,53 @@ describe("email-case-loop", () => {
       "An earlier alert about this may not have reached you. The case page shows what happened.",
     );
     expect(text).toContain(`${SITE}/cases/${c.id}`);
+  });
+
+  it.each<[string, () => Promise<{ c: App; work: () => Promise<unknown> }>]>([
+    [
+      "a bounce",
+      async () => {
+        const c = await sentCase();
+        return { c, work: () => failureNotice(c, "email.bounced", "re_1") };
+      },
+    ],
+    [
+      "a refused send",
+      async () => {
+        const c = await newCase();
+        c.mail.answer = async () => Response.json({}, { status: 422 });
+        return { c, work: () => c.approve() };
+      },
+    ],
+    [
+      "the writer's question",
+      async () => {
+        const c = await sentCase();
+        c.mail.writer = written("ask", "Which colour?");
+        return { c, work: () => receive(c, { from: COMPANY }) };
+      },
+    ],
+    [
+      "the reply limit",
+      async () => {
+        const c = await botCase();
+        for (let i = 2; i <= 6; i++) await receive(c, { id: `in_${i}`, from: COMPANY });
+        return { c, work: () => receive(c, { id: "in_7", from: COMPANY }) };
+      },
+    ],
+  ])("AC-25: a stop before the alert after %s", async (_, start) => {
+    const { c, work } = await start();
+    await stopped(stopAlerts(c), work);
+    expect([state(c), alerts(c)]).toEqual(["needs_you", []]);
+    const due = new Date().toISOString();
+    c.mail.answer = accept;
+    await recovers(c);
+    later(60);
+    await run(c);
+    expect([state(c), alerts(c).map((a) => a.key)]).toEqual([
+      "needs_you",
+      [`alert-owed-${c.id}-${due}`],
+    ]);
   });
 
   it("AC-25: a refused alert is tried again until accepted, then no more", async () => {

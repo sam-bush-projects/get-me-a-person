@@ -54,17 +54,21 @@ export async function handleBounce(
   origin: string,
   caseIds: string[],
   providerId: string,
+  to: string[],
   reason: string,
 ) {
   // Looked for first, so a send recorded in between is not missed.
   const sending = await store.hasSending(env.DB, caseIds);
-  const email = await store.findSent(env.DB, providerId);
+  const sent = await store.findSent(env.DB, providerId);
   // Our own send may not be recorded yet: then the notice must come again.
-  if (!email) return sending ? 503 : 200;
-  if (await store.recordBounce(env.DB, email.case_id, email.id, reason)) {
+  if (!sent && sending) return 503;
+  const email = sent ?? (await store.findUnclear(env.DB, caseIds, providerId, to));
+  if (!email) return 200;
+  if (await store.recordBounce(env.DB, email.case_id, email.id, providerId, reason)) {
     await alertOwner(send, env, {
       c: (await store.getCase(env.DB, email.case_id))!,
-      emailId: email.id,
+      // The alert about an unclear send used the plain key, with another text.
+      emailId: sent ? email.id : `${email.id}-bounced`,
       what: "Your email was not delivered.",
       note: reason,
       link: `${origin}/cases/${email.case_id}`,

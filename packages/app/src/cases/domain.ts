@@ -171,7 +171,7 @@ export const MAX_REPLIES_PER_CASE = 6;
 export const STUCK = `This case is stuck: the app sent ${MAX_REPLIES_PER_CASE} replies and no person answered.`;
 
 export const UNSURE_QUESTION =
-  "If a person wrote this, answer them yourself. If not, give any detail the app may use in its answer.";
+  "If a person wrote this, answer them yourself. The case page has a button and a message for that. If a bot wrote it, give any detail the app may use in its answer.";
 
 export const OWN_ADDRESS =
   "They will only deal with your own email address. Send them the message below from it.";
