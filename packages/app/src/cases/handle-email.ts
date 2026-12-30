@@ -73,7 +73,9 @@ export async function answerQuestion(
   const held = replies.filter((r) => r.outcome === HELD && r.received_at >= asked.received_at);
   const reply = held.at(-1) ?? asked;
   if (reply !== asked) {
-    await store.recordOutcome(env.DB, caseId, asked.email_id, "Answered with a later email.");
+    // No outcome until it is handled, so it is found if handling stops.
+    await store.recordOutcome(env.DB, caseId, reply.email_id, null);
+    await store.recordOutcome(env.DB, caseId, asked.email_id, "Taken up with a later email.");
   }
   const why = await answerBot(env, send, origin, c, reply);
   if (!why) return;

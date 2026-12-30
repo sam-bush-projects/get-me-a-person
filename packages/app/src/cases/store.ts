@@ -298,7 +298,7 @@ export async function recordOutcome(
   db: Db,
   caseId: string,
   emailId: string,
-  outcome: string,
+  outcome: string | null,
   needsOwner = false,
 ) {
   const query = "UPDATE replies SET outcome = ? WHERE case_id = ? AND email_id = ?";
