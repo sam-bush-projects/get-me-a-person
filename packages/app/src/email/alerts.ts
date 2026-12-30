@@ -23,6 +23,7 @@ export async function alertOwner(
     reply &&
     `The company's email:\n\nFrom: ${reply.from_address}\nSubject: ${reply.subject}\n\n${reply.body}`;
   const again = alert.again ? `-${alert.again}` : "";
+  const started = new Date().toISOString();
   const result = await sendEmail(send, env.RESEND_API_KEY, {
     id: reply ? `alert-${c.id}-${reply.email_id}${again}` : `alert-${alert.emailId}`,
     from: `alerts@${env.MAIL_DOMAIN}`,
@@ -30,5 +31,5 @@ export async function alertOwner(
     subject: `${c.company}: ${what}`,
     text: [what, note, link, theirs].filter(Boolean).join("\n\n"),
   });
-  await store.recordAlert(env.DB, c.id, reply?.email_id ?? null, result.state === "sent");
+  await store.recordAlert(env.DB, c.id, reply?.email_id ?? null, result.state === "sent", started);
 }

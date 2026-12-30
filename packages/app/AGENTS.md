@@ -29,7 +29,7 @@ ANTHROPIC_API_KEY=... pnpm --filter app samples:replies  # prints its replies to
 
 ## Specs
 
-- `docs/specs/email-case-loop.md` → `test/access.test.ts`, `test/worker.test.ts` (AC-1, AC-7, AC-13, AC-14); `test/cases.test.ts` (AC-2, AC-3), `test/pages.test.ts` (AC-17), `test/inbound.test.ts` (AC-4, AC-5, AC-20, AC-24), `test/replies.test.ts` (AC-5, AC-6, AC-7, AC-9), `test/replies-limit.test.ts` (AC-12, AC-21), `test/reply-check.test.ts` (AC-8), `test/questions.test.ts` (AC-10, AC-23), `test/facts.test.ts` (AC-11), `test/replies.live.ts` (AC-22, live), `test/alerts.test.ts` (AC-25), `test/send-failures.test.ts` (AC-14), `test/recover.test.ts` (a stop: AC-5, AC-7, AC-10, AC-14), `test/follow-ups.test.ts` (AC-7, AC-13, AC-21, AC-25, AC-26), `test/samples.live.ts` (AC-19, live)
+- `docs/specs/email-case-loop.md` → `test/access.test.ts`, `test/worker.test.ts` (AC-1, AC-7, AC-13, AC-14); `test/cases.test.ts` (AC-2, AC-3), `test/pages.test.ts` (AC-17), `test/inbound.test.ts` (AC-4, AC-5, AC-20, AC-24), `test/replies.test.ts` (AC-5, AC-6, AC-7, AC-9), `test/replies-limit.test.ts` (AC-12, AC-21), `test/reply-check.test.ts` (AC-8), `test/questions.test.ts` (AC-10, AC-23), `test/facts.test.ts` (AC-11), `test/replies.live.ts` (AC-22, live), `test/alerts.test.ts` (AC-25), `test/send-failures.test.ts` (AC-14), `test/recover.test.ts` (a stop: AC-5, AC-7, AC-10, AC-14, AC-25), `test/follow-ups.test.ts` (AC-7, AC-13, AC-21, AC-25, AC-26), `test/samples.live.ts` (AC-19, live)
 
 ## Gotchas
 
@@ -40,17 +40,18 @@ ANTHROPIC_API_KEY=... pnpm --filter app samples:replies  # prints its replies to
 - The follow-up clock is computed by `followUpStep()` from stored times, never stored itself. Silence makes a case `stuck`; the 6-reply limit stays `needs_you`, so an email from the company can't end it.
 - Only a new `replies` row is judged, and `person` is never overwritten. Email text goes to the AI as data. Never log or store an SDK error message.
 - `htmlToText()` reads hostile input: keep every pattern linear. Attachments are only counted, never fetched.
-- Every alert goes through `alertOwner()`, which records whether it was accepted.
+- Every alert goes through `alertOwner()`, which records whether it was accepted. A write that makes a case need the owner sets `alert_due` with the state; an accepted alert clears it.
 - A stop can fall between any two writes: what belongs together goes in one batch. A reply is unfinished with no verdict and no alert, or `bot` with no outcome.
 - Send only after `claimDraft()` or `claimReply()` returns true, through `deliver()`. A follow-up is sent only after `claimFollowUp()`: a null `claimed_at` is the daily limit, recorded with `settle()`, not sent. No email is ever sent again: `recoverAll()` settles one left in `sending` for `HALFWAY`.
 - `claimDraft()` also enforces the hourly limit (`MAX_APPROVALS_PER_HOUR`). False with the email still a draft means over it: 429.
 - `isFromCompany()` is the only sender check: an email that fails it gets no reply and is no source of details.
 - `claimReply()` enforces the daily limit (`MAX_SENDS_PER_DAY`), which never stops the owner. Automatic replies don't count towards the hourly one.
 - Reasons stored and shown are fixed text plus a status code. The AI's question is in `questions`, never in an outcome.
-- A case has at most one open question (`questions.answer` is null), only while it is `needs_you` or `person`. `askQuestion()` replaces it; `goOn()`, and any other email that needs the owner, deletes it.
+- A case has at most one open question (`questions.answer` is null), only while it is `needs_you` or `person`. A newer email that needs the owner replaces or deletes it, an older one never does; `goOn()`, a bounce and a send that was not accepted always delete it.
 - Go on after an answer only when `claimAnswer()` returns true. `answerHeld()` then takes the last bot email held behind the question, found by its stored `HELD` outcome: don't change that text.
 - A case gets at most `MAX_REPLIES_PER_CASE` automatic replies: `answerBot()` and `claimReply()` both check.
-- A second alert about one email needs its own idempotency key (`again` in `alertOwner()`).
+- A second alert about one email needs its own idempotency key (`again` in `alertOwner()`): the question's id, the recovery's time, or `again` for the unchanging after-a-person alert.
+- A bounce makes a `sent` email `failed`. A notice that matches no `sent` email answers 503 while that case has one in `sending`.
 - `worker.ts` wraps `fetch`: Workers refuse it when called as a method of another object.
 - A textarea's value needs one line break after the opening tag and no other added space.
 - jose does not enforce an empty issuer or audience: keep the settings check in `isOwner()`.

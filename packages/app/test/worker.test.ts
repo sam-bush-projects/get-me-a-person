@@ -82,6 +82,19 @@ describe("email-case-loop", () => {
     expect(c.rows("emails").find((e) => e.case_id === c.id)!.state).toBe("uncertain");
   });
 
+  it("AC-14: when both parts of the hourly run fail, the recovery's error shows", async () => {
+    const { c, send } = await aboutToSend("first");
+    const restart = stopAt(c, RECORD_SEND);
+    await expect(send()).rejects.toThrow("stop");
+    restart();
+    await (await newCase(c)).approve();
+    stopAt(c, `${RECORD_SEND} WHEN NEW.case_id = '${c.id}'`);
+    c.env.DB.sql.exec(
+      "CREATE TRIGGER later BEFORE INSERT ON emails BEGIN SELECT RAISE(ABORT, 'follow-up'); END",
+    );
+    await expect(hourly(c, 25)).rejects.toThrow("stop");
+  });
+
   it("AC-1: the worker refuses a token signed by another key", async () => {
     const other = await generateKeyPair("RS256");
     expect(await statusFor(domain, other.privateKey)).toBe(403);

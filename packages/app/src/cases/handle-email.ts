@@ -41,9 +41,12 @@ export async function handleReply(
   // Until the first email is approved, nobody has the case's address.
   if ((await store.getEmail(env.DB, caseId)).state === "draft") return;
   const c = (await store.getCase(env.DB, caseId))!;
-  const alert = (what: string, note: string) =>
-    alertOwner(send, env, { c, reply, what, note, link: `${origin}/cases/${caseId}`, again });
-  if (c.state === "person") return alert("Another email arrived after a person replied.", "");
+  const alert = (what: string, note: string, key = again) =>
+    alertOwner(send, env, { c, reply, what, note, link: `${origin}/cases/${caseId}`, again: key });
+  // Its text never changes, so every recovery uses one key.
+  if (c.state === "person") {
+    return alert("Another email arrived after a person replied.", "", again && "again");
+  }
   const { verdict, note, ownAddress } =
     reply.body === NO_TEXT
       ? { verdict: "unsure" as const, note: "There was no text to check.", ownAddress: false }
@@ -126,6 +129,9 @@ async function answerBot(
   const answers = await store.listAnswers(env.DB, c.id);
   if (answers.length >= MAX_REPLIES_PER_CASE) return askOwner(STUCK);
   const replies = await store.listReplies(env.DB, c.id);
+  const questions = await store.listQuestions(env.DB, c.id);
+  // An older email, handled late, is held behind the question about a newer one.
+  if (store.asksAboutNewer(questions, replies, reply)) return record(HELD);
   const before = replies.filter(
     (r) => r.email_id !== reply.email_id && r.received_at <= reply.received_at,
   );
@@ -139,7 +145,7 @@ async function answerBot(
     ...theirs.map((r) => ({ from: "company" as const, at: r.received_at, text: r.body })),
     ...ours.map((e) => ({ from: "us" as const, at: e.claimed_at!, text: e.body })),
   ].sort((a, b) => a.at.localeCompare(b.at));
-  const answered = (await store.listQuestions(env.DB, c.id)).flatMap((q) =>
+  const answered = questions.flatMap((q) =>
     q.answer === null ? [] : [{ question: q.question, answer: q.answer }],
   );
   const { action, text } = await writeReply(send, env.ANTHROPIC_API_KEY, {
@@ -155,8 +161,8 @@ async function answerBot(
     return askOwner("Not answered: the app can't tell that this email came from the company.");
   }
   if (action === "ask") {
-    await store.askQuestion(env.DB, c.id, reply.email_id, text);
-    return text;
+    // False: a newer email's question was saved while the AI wrote.
+    return (await store.askQuestion(env.DB, c.id, reply.email_id, text)) ? text : record(HELD);
   }
   const sources = [...theirs, reply].flatMap((r) => [r.subject, r.body]);
   if (unknownDetails(text, [c.problem, c.facts, ...sources]).length) {

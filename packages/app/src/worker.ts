@@ -1,6 +1,6 @@
 import { createRemoteJWKSet, type JWTVerifyGetKey } from "jose";
 import { handle, type Env } from "./app.js";
-import { followUpAll } from "./cases/follow-up.js";
+import { followUpAll, runEach } from "./cases/follow-up.js";
 import { recoverAll } from "./cases/recover.js";
 
 // One per isolate, so the sign-in keys are cached between requests.
@@ -22,10 +22,7 @@ export default {
   // The cron trigger in `wrangler.jsonc`.
   async scheduled(_controller: unknown, env: Env) {
     const send: typeof fetch = (input, init) => fetch(input, init);
-    try {
-      await recoverAll(env, send);
-    } finally {
-      await followUpAll(env, send);
-    }
+    // Both run; the first error is the one thrown.
+    await runEach([recoverAll, followUpAll], (part) => part(env, send));
   },
 };
