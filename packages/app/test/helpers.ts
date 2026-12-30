@@ -1,3 +1,4 @@
+import { createHmac, randomBytes } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { exportJWK, generateKeyPair, SignJWT, type JWTPayload } from "jose";
@@ -47,6 +48,16 @@ export function fakeD1() {
   return db as unknown as typeof db & Db;
 }
 
+// Cloudflare's rate limit binding: counts per key and never resets.
+function fakeLimiter() {
+  const counts = new Map<string, number>();
+  const limit = async ({ key }: { key: string }) => {
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+    return { success: counts.get(key)! <= 60 };
+  };
+  return { limit };
+}
+
 export function testEnv(overrides: Partial<Omit<Env, "DB">> = {}) {
   return {
     DB: fakeD1(),
@@ -55,6 +66,8 @@ export function testEnv(overrides: Partial<Omit<Env, "DB">> = {}) {
     OWNER_EMAIL: "owner@example.com",
     RESEND_API_KEY: "test-resend-key", // credential-scan: allow
     MAIL_DOMAIN: "mail.example.com",
+    RESEND_WEBHOOK_SECRET: `whsec_${randomBytes(24).toString("base64")}`,
+    NOTICE_LIMIT: fakeLimiter(),
     ...overrides,
   } satisfies Env;
 }
@@ -106,7 +119,7 @@ export function testApp() {
     const init = body ? { method: "POST", headers, body } : { headers };
     return handle(new Request(SITE + path, init), env, { keys, fetch: mail.fetch });
   }
-  const rows = (table: "cases" | "emails") =>
+  const rows = (table: "cases" | "emails" | "replies") =>
     env.DB.sql.prepare(`SELECT * FROM ${table}`).all() as Record<string, string>[];
   return { env, mail, rows, get: (path: string) => send(path), post: send };
 }
@@ -134,3 +147,46 @@ export async function newCase(app = testApp(), form = FORM) {
   const approve = (body = draft) => app.post(`${path}/approve`, { body });
   return { ...app, id: row.id!, address: row.address!, path, view, draft, approve };
 }
+
+type App = ReturnType<typeof testApp> & { address?: string };
+
+export function signNotice(secret: string, body: string, at = Date.now()) {
+  const stamp = String(Math.floor(at / 1000));
+  const key = Buffer.from(secret.slice("whsec_".length), "base64");
+  const mac = createHmac("sha256", key).update(`msg_1.${stamp}.${body}`).digest("base64");
+  return { "svix-id": "msg_1", "svix-timestamp": stamp, "svix-signature": `v1,${mac}` };
+}
+
+// A mail notice as Resend posts it: no sign-in, no Origin and no email text.
+export function postNotice(
+  app: App,
+  body: string,
+  headers: Record<string, string> = signNotice(app.env.RESEND_WEBHOOK_SECRET, body),
+  ip: string | null = "192.0.2.1",
+) {
+  const all = { ...headers, ...(ip && { "CF-Connecting-IP": ip }) };
+  const request = new Request(`${SITE}/webhooks/resend`, { method: "POST", headers: all, body });
+  return handle(request, app.env, { keys, fetch: app.mail.fetch });
+}
+
+// An email Resend has received, and its notice. The fake fetch then serves the email.
+export function incoming(app: App, changes: Record<string, unknown> = {}) {
+  const email = {
+    id: "in_1",
+    from: "Robin <robin@example.org>",
+    to: [app.address ?? "nobody@example.com"],
+    cc: [] as string[],
+    bcc: [] as string[],
+    subject: "Re: A customer needs help",
+    text: "We are looking into it." as string | null,
+    html: null as string | null,
+    created_at: "2026-02-01T10:00:00.000Z",
+    ...changes,
+  };
+  app.mail.answer = async () => Response.json(email);
+  const data = { ...email, id: undefined, text: undefined, html: undefined, email_id: email.id };
+  return JSON.stringify({ type: "email.received", data });
+}
+
+export const receive = (app: App, changes: Record<string, unknown> = {}) =>
+  postNotice(app, incoming(app, changes));

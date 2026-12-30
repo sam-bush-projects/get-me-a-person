@@ -96,6 +96,16 @@ describe("email-case-loop", () => {
     expect([env.DB.calls, mail.calls.length]).toEqual([0, 0]);
   });
 
+  it.each([
+    ["POST", "/webhooks/resend", 400], // only its signature is checked
+    ["GET", "/webhooks/resend", 403],
+    ["POST", "/webhooks/resend/", 403],
+  ])("AC-1: %s %s without a sign-in or signature gets %i", async (method, path, status) => {
+    const env = testEnv();
+    expect((await send(env, undefined, { path, method, origin: SITE })).status).toBe(status);
+    expect(env.DB.calls).toBe(0);
+  });
+
   it("AC-1: the owner, in any letter case, is served the case list", async () => {
     const env = testEnv();
     env.DB.sql.exec(`INSERT INTO cases
