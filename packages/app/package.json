@@ -1,0 +1,16 @@
+{
+  "name": "@ai-bootstrap/app",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@ai-bootstrap/test-utils": "workspace:*"
+  },
+  "dependencies": {
+    "jose": "6.3.1"
+  }
+}

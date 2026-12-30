@@ -82,6 +82,17 @@ Status line: the project `statusLine` replaces your own. To keep yours, set `sta
 
 - Without `GITHUB_MCP_PAT` the server does not connect; the rest of the session works. Cloud sessions have no token and use `gh` as before.
 
+## App deployment
+
+None of these is needed until slice 8's deploy. Run `wrangler` in `packages/app`. Keep real IDs, domains and emails out of this public repo.
+
+| Step                       | Command (human)                                                                                                                                             | Verify                                                        | State   |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- | ------- |
+| D1 database and migrations | `npx wrangler d1 create get-me-a-person`; put its ID in `wrangler.jsonc` at deploy time, uncommitted; `npx wrangler d1 migrations apply DB --remote`        | `npx wrangler d1 migrations list DB --remote` shows none left | pending |
+| The site's address         | Give the Worker a custom domain in the Cloudflare dashboard (`workers.dev` is off)                                                                          | The address answers, with 403 before sign-in is set up        | pending |
+| Cloudflare Access          | Zero Trust, Access: add a self-hosted application for that address, allowing only your email. Copy its audience (AUD) tag                                   | Opening the address asks you to sign in                       | pending |
+| Worker secrets for sign-in | `npx wrangler secret put <name>` for `TEAM_DOMAIN` (`https://<team>.cloudflareaccess.com`, no trailing slash), `POLICY_AUD` (the AUD tag) and `OWNER_EMAIL` | `npx wrangler secret list` names all three                    | pending |
+
 ## Pending live procedures
 
 Copied from the template: a "done" here was recorded in `sam-bush-projects/ai-bootstrap`, not in this repo, and PR numbers point there.
