@@ -1,21 +1,31 @@
 import type { Env } from "../app.js";
-import type { Case, NewReply } from "../cases/store.js";
+import * as store from "../cases/store.js";
 import { sendEmail } from "./resend.js";
 
-/** Emails the owner, never from the case's address. True if the email service took it. */
+/** Emails the owner, never from the case's address, and records whether it was accepted. */
 export async function alertOwner(
   send: typeof fetch,
   env: Env,
-  alert: { c: Case; reply: NewReply; what: string; note: string; link: string },
+  alert: {
+    c: store.Case;
+    what: string;
+    note: string;
+    link: string;
+    // What the alert is about: a company's email, or else our email that was not accepted.
+    reply?: store.NewReply;
+    emailId?: string;
+  },
 ) {
   const { c, reply, what, note, link } = alert;
-  const email = `From: ${reply.from_address}\nSubject: ${reply.subject}\n\n${reply.body}`;
+  const theirs =
+    reply &&
+    `The company's email:\n\nFrom: ${reply.from_address}\nSubject: ${reply.subject}\n\n${reply.body}`;
   const result = await sendEmail(send, env.RESEND_API_KEY, {
-    id: `alert-${c.id}-${reply.email_id}`,
+    id: reply ? `alert-${c.id}-${reply.email_id}` : `alert-${alert.emailId}`,
     from: `alerts@${env.MAIL_DOMAIN}`,
     to: env.OWNER_EMAIL,
     subject: `${c.company}: ${what}`,
-    text: [what, note, link, "The company's email:", email].filter(Boolean).join("\n\n"),
+    text: [what, note, link, theirs].filter(Boolean).join("\n\n"),
   });
-  return result.state === "sent";
+  await store.recordAlert(env.DB, c.id, reply?.email_id ?? null, result.state === "sent");
 }

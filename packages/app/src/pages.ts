@@ -1,4 +1,4 @@
-import { ASSISTANT_LINE, withAssistantLine } from "./cases/domain.js";
+import { ASSISTANT_LINE, canGoOn, withAssistantLine } from "./cases/domain.js";
 import type { Case, CaseSummary, Email, Reply } from "./cases/store.js";
 
 const ESCAPES: Record<string, string> = {
@@ -127,11 +127,20 @@ function replyView(reply: Reply) {
     ${attachmentNote(reply.attachments)}`;
 }
 
+function goOnButton(c: Case, email: Email) {
+  if (!canGoOn(c.state, email.state)) return "";
+  return html`<form method="post" action="/cases/${c.id}/wait">
+    <button>Go on waiting</button>
+  </form>`;
+}
+
 export function casePage(c: Case, email: Email, replies: Reply[]) {
   return page(
     c.company,
     html`<p><a href="/">All cases</a></p>
       <p>State: ${c.state}</p>
+      ${c.alert_failed ? html`<p>An alert to you may not have arrived. Check this page for news.</p>` : ""}
+      ${goOnButton(c, email)}
       <p>To: ${email.to_address}</p>
       <p>Subject: ${email.subject}</p>
       ${emailView(c.id, email)} ${replies.map(replyView)}`,
