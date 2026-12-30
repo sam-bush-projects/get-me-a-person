@@ -44,7 +44,7 @@ async function followUp(env: Env, send: typeof fetch, c: store.Case) {
     if (!(await store.markStuck(env.DB, c.id))) return;
     return alertOwner(send, env, {
       c,
-      what: "The company has not answered.",
+      what: "No person has answered.",
       note: SILENT,
       link: `${c.site}/cases/${c.id}`,
       emailId: `stuck-${c.id}-${since}`,

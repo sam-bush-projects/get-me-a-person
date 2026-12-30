@@ -45,3 +45,29 @@ export async function settle(
     });
   }
 }
+
+// A notice that an email did not arrive. Returns the status to answer with.
+export async function handleBounce(
+  env: Env,
+  send: typeof fetch,
+  origin: string,
+  caseIds: string[],
+  providerId: string,
+  reason: string,
+) {
+  // Looked for first, so a send recorded in between is not missed.
+  const sending = await store.hasSending(env.DB, caseIds);
+  const email = await store.findSent(env.DB, providerId);
+  // Our own send may not be recorded yet: then the notice must come again.
+  if (!email) return sending ? 503 : 200;
+  if (await store.recordBounce(env.DB, email.case_id, email.id, reason)) {
+    await alertOwner(send, env, {
+      c: (await store.getCase(env.DB, email.case_id))!,
+      emailId: email.id,
+      what: "Your email was not delivered.",
+      note: reason,
+      link: `${origin}/cases/${email.case_id}`,
+    });
+  }
+  return 200;
+}

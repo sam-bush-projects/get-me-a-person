@@ -108,7 +108,9 @@ ${text}</textarea>`;
 
 // An email that was approved or claimed: its state and the text as sent.
 function sentView(email: Email) {
-  return html`<p>${STATUS[email.state as keyof typeof STATUS]} ${email.reason ?? ""}</p>
+  const bounced = email.state === "failed" && email.provider_id;
+  const status = bounced ? "Not delivered." : STATUS[email.state as keyof typeof STATUS];
+  return html`<p>${status} ${email.reason ?? ""}</p>
     <p>${box(withAssistantLine(email.body), html`readonly`)}</p>`;
 }
 
@@ -142,7 +144,7 @@ function replyView(c: Case, reply: Reply, answer?: Email) {
 }
 
 function goOnButton(c: Case, email: Email) {
-  if (!canGoOn(c.state, email.state)) return "";
+  if (!canGoOn(c.state, email)) return "";
   return html`<form method="post" action="/cases/${c.id}/wait">
     <button>Go on waiting</button>
   </form>`;

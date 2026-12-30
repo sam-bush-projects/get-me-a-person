@@ -2,7 +2,9 @@ import { createHmac, randomBytes } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { exportJWK, generateKeyPair, SignJWT, type JWTPayload } from "jose";
+import { vi } from "vitest";
 import { handle, type Env } from "../src/app.js";
+import { followUpAll } from "../src/cases/follow-up.js";
 import type { Db } from "../src/db.js";
 
 const MIGRATIONS = new URL("../migrations/", import.meta.url);
@@ -263,4 +265,38 @@ export const samples = (folder = "samples") => {
   return readdirSync(url)
     .filter((file) => file.endsWith(".json"))
     .map((file) => ({ file, ...JSON.parse(readFileSync(new URL(file, url), "utf8")) }) as Sample);
+};
+
+export const later = (minutes: number) => void vi.setSystemTime(Date.now() + minutes * 60_000);
+
+// A case about to send that kind of email: `send()` makes the app send it.
+export async function aboutToSend(kind: "first" | "answer" | "follow-up") {
+  if (kind === "first") {
+    const c = await newCase();
+    return { c, send: (): Promise<unknown> => c.approve() };
+  }
+  const c = await sentCase();
+  if (kind === "answer") {
+    c.mail.writer = written("reply", "Please have a person reply.");
+    return { c, send: (): Promise<unknown> => receive(c, { from: COMPANY }) };
+  }
+  c.mail.answer = async () => Response.json({ id: "re_2" });
+  const send = (): Promise<unknown> => {
+    later(24 * 60);
+    return followUpAll(c.env, c.mail.fetch);
+  };
+  return { c, send };
+}
+
+// A notice that an email of ours did not arrive, with text the app must never repeat.
+export const failureNotice = (
+  app: App,
+  type: string,
+  email_id: string,
+  from = app.address,
+  headers?: Record<string, string>,
+) => {
+  const detail = { message: "NOTICE-TEXT", reason: "NOTICE-TEXT" };
+  const data = { email_id, from, to: ["help@example.com"], bounce: detail, failed: detail };
+  return postNotice(app, JSON.stringify({ type, data: { ...data, suppressed: detail } }), headers);
 };

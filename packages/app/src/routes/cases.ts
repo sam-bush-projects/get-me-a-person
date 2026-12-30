@@ -87,7 +87,7 @@ async function answer(request: Request, env: Env, send: typeof fetch, c: store.C
 // Sends nothing. When it is not allowed, the case page shows why there is no button.
 async function wait(env: Env, c: store.Case) {
   const email = await store.getEmail(env.DB, c.id);
-  if (canGoOn(c.state, email.state)) await store.goOn(env.DB, c.id);
+  if (canGoOn(c.state, email)) await store.goOn(env.DB, c.id);
   return toCase(c.id);
 }
 

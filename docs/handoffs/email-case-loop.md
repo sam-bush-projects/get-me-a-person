@@ -42,8 +42,10 @@ Reviewed 2026-12-27 by the main session, updated 2026-12-29. Paths are under `pa
 9. `test/replies-limit.test.ts` (AC-21), more in `replies.test.ts`, and AC-5's second reply; `src/cases/deliver.ts`. Details below.
 10. `test/questions.test.ts`, `test/facts.test.ts`, more in `test/replies-limit.test.ts` (AC-12); count replies inside the claim. The number check is `src/cases/facts.ts`, from slice 2.
 11. `test/follow-ups.test.ts`; a cron trigger. Details below.
-12. `test/send-failures.test.ts`; bounce notices (`email.bounced`, `email.failed`, `email.suppressed`; `data.email_id` is our `provider_id`), emails left in `sending`, and replies whose handling stopped halfway: on a case whose first email left `draft`, no verdict and no `alerted_at` (slice 7), or a verdict other than `bot` and no `alerted_at`, or the verdict `bot` with no `outcome` (slice 9).
-13. `test/take-over.test.ts`, `test/close.test.ts`; copy the outcome and delete in one batch.
+12. `test/send-failures.test.ts` (AC-14). Details below.
+13. `test/recover.test.ts`: emails and replies left halfway. Details below.
+14. More in `test/recover.test.ts`: alerts owed. Details below.
+15. `test/take-over.test.ts`, `test/close.test.ts`; copy the outcome and delete in one batch.
 
 **Slice 1 interfaces**
 
@@ -57,9 +59,9 @@ Reviewed 2026-12-27 by the main session, updated 2026-12-29. Paths are under `pa
 - Slices 2 and 3: refuse card and Social Security numbers, in the new case form (done) and in the edited first email.
 - Slice 6: a second email after a person replied alerts the owner. Slice 7: how the owner moves on from `needs you`.
 - Slices 6 and 8: a sample that tries to instruct the AI.
-- Slices 10 and 13: an answer or take-over submitted twice sends once.
+- Slices 10 and 15: an answer or take-over submitted twice sends once.
 - Slice 11: follow-ups stay silent while a case is `needs you` or stuck.
-- Slice 13: the exact commands for AC-18.
+- Slice 15: the exact commands for AC-18.
 
 **Slices 2 and 3 in detail** (reviewed 2026-12-30)
 
@@ -132,7 +134,7 @@ It changes more than 4 source files because one question crosses the whole flow:
 - `0010_questions.sql`: `questions` with `id`, `case_id`, `email_id` (the email it is about), `question`, `answer` (null while open), `created_at`. At most one is open per case, and only while the case is `needs_you` or `person`.
 - `askQuestion(db, caseId, emailId, question)` in `store.ts`, one batch: delete the case's open question, insert this one, set `needs_you` (never over `person`). A `bot` email's outcome is then "Asked you.", so a question is never an outcome. An `unsure` email always asks the fixed `UNSURE_QUESTION` (`domain.ts`): "If a person wrote this, answer them yourself. If not, give any detail the app may use in its answer." The alert's note is the AI's summary and then the question.
 - `POST /cases/<id>/answer`, fields `question` (its id) and `answer`. Empty: 400. `hasForbiddenNumber()` on the problem, the facts so far and the answer, on lines of their own: 400, nothing saved. The form, on the case page above "Go on waiting", shows only for an open question while the case is `needs_you`. It says never to enter a password.
-- `claimAnswer()`, one batch: (1) the case, if it is `needs_you` and the question is its open one: the answer is added to `facts` on a new line, and the state is `waiting`; (2) its reply: `verdict` `bot`, `outcome` null, so slice 12 finds it if handling stops; (3) the question's `answer`. 2 and 3 run only if the question is open and the case now `waiting`. True when 1 changed a row: only one caller goes on. False: if the question has an answer (sent twice), 303 to the case; else 409, "This question is no longer open. Nothing was saved."
+- `claimAnswer()`, one batch: (1) the case, if it is `needs_you` and the question is its open one: the answer is added to `facts` on a new line, and the state is `waiting`; (2) its reply: `verdict` `bot`, `outcome` null, so slice 13 finds it if handling stops; (3) the question's `answer`. 2 and 3 run only if the question is open and the case now `waiting`. True when 1 changed a row: only one caller goes on. False: if the question has an answer (sent twice), 303 to the case; else 409, "This question is no longer open. Nothing was saved."
 - Going on is `answerQuestion()` in `handle-email.ts`: read the case and the reply again, take the last bot email held behind the question if there is one (the asked one then records "Taken up with a later email.", and the held one has no outcome until it is handled), run `answerBot()`, alert if the owner is needed again. The idempotency key of that alert ends in the question's id: Resend refuses a used key with another text. The writer also gets `answered`, a list of `{ question, answer }`, since "yes" alone says nothing. Questions are no source for the reply check; the answers are, through `facts`.
 - `goOn()` also deletes the open question, in one batch. So do `recordVerdict()` and `recordOutcome()` when they need the owner: an old question must not hide a newer problem.
 - AC-12: `MAX_REPLIES_PER_CASE` is 6, every `emails` row with `answers` counts. `answerBot()` checks it first, before the writer, and `claimReply()` counts it in its statement. The outcome and the alert's note: "This case is stuck: the app sent 6 replies and no person answered." The state is `needs_you`; see slice 11 for `stuck`.
@@ -142,7 +144,7 @@ It changes more than 4 source files because one question crosses the whole flow:
 
 **Slice 11 in detail** (reviewed 2026-12-30)
 
-Slice 11 is silence only (AC-13, AC-26). Failures (AC-14) and halfway handling moved to slice 12, the end of a case to slice 13.
+Slice 11 is silence only (AC-13, AC-26). Failures (AC-14) and halfway handling moved to later slices, the end of a case to slice 15.
 
 - `0011_follow_ups.sql`: `emails.follow_up` (0 or 1, 0 at first), `cases.waiting_since` (ISO time, null at first) and `cases.site` (text, empty at first: the site's origin, saved by `createCase()`, since a scheduled run has no request to take the alert's link from).
 - The clock is computed, not stored, so no write can be missed: `followUpStep(now, starts, theirs, followUps)` in `domain.ts`, pure, times as ISO strings. `starts`: `claimed_at` of the first email and of each answer, and `waiting_since`. `theirs`: `received_at` of each email that passes `isFromCompany()`. `followUps`: `claimed_at` of each follow-up that has one. Only follow-ups after the newest of `starts` count: an email from the company restarts the clock, not the count, or a receipt for each follow-up would bring one a day without end. It returns `{ step: "wait" | "follow_up" | "stuck", since }`: `since` is the newest of all these times. Due 1 day after `since` with none counted, 3 days after with 1 or 2; the third time is `stuck`. Exactly on time counts as due.
@@ -156,6 +158,29 @@ Slice 11 is silence only (AC-13, AC-26). Failures (AC-14) and halfway handling m
 - `getEmail()` and the hourly limit in `claimDraft()` also need `follow_up = 0`. `listFollowUps()` returns the others, oldest first by `created_at`. `earlier` for the writer holds them too. The daily limit counts them, the 6-reply limit doesn't. The case page shows each under "Follow-up to <address>", with its time, after the first email, with its state.
 - `worker.ts` gains `scheduled(_controller, env)`, which returns `followUpAll()` with the wrapped `fetch`. `wrangler.jsonc`: `"triggers": { "crons": ["0 * * * *"] }`.
 - Tests: `test/follow-ups.test.ts`, with `vi.useFakeTimers({ toFake: ["Date"] })` and `followUpAll()`; no `now` parameter in the source. `testApp()` signs in on each request, since a sign-in lasts 5 minutes. AC-13: the whole run (nothing just before each time, one email at it, twice at once sends one, stuck with one alert, then nothing more), body, key, thread, page; silent in `draft`, `needs_you`, `person` and `stuck`; "Go on waiting" from `stuck` starts over; one case that throws doesn't stop the next. AC-26: a new address, a subdomain, none, a forged one, a `no-reply` one, for a follow-up and for an answer; a company email restarts the clock but not the count, also out of `stuck`; a receipt after each follow-up still ends `stuck` after two; a forged one changes nothing. AC-7: no follow-up after a person. AC-21: the 50th and 51st, and follow-ups don't use the hourly limit. AC-25: a refused follow-up alerts once. `test/worker.test.ts`: `scheduled` and the cron line. `test/questions.test.ts`, AC-10: two held bot emails, the last one is answered. `test/replies.test.ts`: the 2030 dates become dates relative to now.
+
+**Slices 12 to 14 in detail** (reviewed 2026-12-30)
+
+Built together, then split at the cap (816 lines). Slice 12 is bounces (AC-14), with the `NO_REPLY` and `SILENT` changes. Slices 13 and 14, marked (13) and (14), are whatever a stop left halfway: emails and replies, then alerts. The hourly run picks that up: a stop is noticed after 10 minutes (`HALFWAY`), longer than any handling takes. Nothing is ever sent to a company twice.
+
+- (13) `0012_recovery.sql` (the two alert columns: (14), in `0013_alerts_owed.sql`): `cases.alert_due` (ISO time, null at first: since when the owner is owed an alert), `cases.alert_tried` (when the hourly run last tried it, so two runs at once send one) and `replies.handling_since` (ISO time, `''` at first: when its handling last started).
+- **Bounces.** `inbound()` also takes `email.bounced`, `email.failed` and `email.suppressed`, with the same rate limit and signature. Only a notice whose `data.from` holds a case address goes to the database; the rest (alerts) is 200. `handleBounce()` in `deliver.ts` finds the `sent` email with `provider_id` = `data.email_id`, then `recordBounce()`: email `failed` with a fixed reason per type (never the notice's own text), case `needs_you` (never over `person`), open question dropped. One caller alerts: "Your email was not delivered.", key `alert-<email id>`. A repeated notice finds nothing `sent`: 200, no second alert.
+- A bounce can come before our own send is recorded: when no email matches but that case has one in `sending`, answer 503 so the notice comes again. Look for the `sending` one first, so a send recorded in between is not missed.
+- (14) **Alerts owed.** Every write that makes a case need the owner (`recordVerdict`, `recordOutcome` with `needsOwner`, `askQuestion`, a refused `recordSend`, `recordBounce`, `markStuck`) sets `alert_due` to now in the same statement as the state, also when `person` keeps its state. `recordAlert()`: accepted clears it, unless it is newer than the moment that alert started; not accepted sets it if null. `goOn()`, `claimAnswer()` and `resume()` clear it.
+- (13) **One write each**, so a stop can't fall between: `recordVerdict()` also saves the own-address outcome and the `unsure` question; `askQuestion()` also saves "Asked you."; `claimReply()` also saves "Answered below." (so no outcome means no email was made); a new `takeUp()` clears the held email's outcome and records "Taken up with a later email." on the asked one.
+- (13) `handling_since` is set by `addReply()`, `claimAnswer()`, `takeUp()` and the recovery itself.
+- (13) `recordSend()` writes only while the email is `sending` and says whether it did; `settle()` alerts only then.
+- (13) `src/cases/recover.ts`, `recoverAll(env, send)`, in this order, links from `cases.site`:
+  1. Emails in `sending` for 10 minutes (`claimed_at`, else `created_at`): `settle()` as `uncertain`, "The app stopped while sending this email."; with no `claimed_at` it is the daily limit, `failed`, the reason `follow-up.ts` uses. Never sent again.
+  2. Replies whose handling stopped: `claimUnfinished()`, one `UPDATE ... RETURNING` that sets `handling_since`, so two runs never take the same one. Unfinished: no verdict and no `alerted_at`, or `bot` with no outcome; not on a case whose first email is still a draft. No verdict: `handleReply()`. `bot`: answered without judging again (the owner may have said it is a bot), or the last held one after it, as after an answer.
+  3. (14) Alerts owed for 10 minutes, on a case that is `needs_you`, `stuck` or `person`: what by state ("This case needs you.", "No person has answered.", "A person replied."), note "An earlier alert about this may not have reached you. The case page shows what happened.", key `alert-owed-<case id>-<alert_due>`. Tried each hour until accepted.
+- (13) `runEach(items, work)`: one error doesn't stop the next; the first is thrown at the end. `followUpAll()` uses it too. `scheduled()` runs `recoverAll()`, then `followUpAll()` even if the first threw.
+- (13) A second alert about one reply uses its own key: `questionId` in `alertOwner()` becomes `again` (the question's id, or the recovery's time).
+- `NO_REPLY` also covers `mailer-daemon` and `postmaster`. `SILENT` says "no person answered 2 follow-ups", and the stuck alert "No person has answered.": the company may have sent receipts.
+- (13) No criterion covers a stop. Its tests are `test/recover.test.ts`, named after the criterion each one keeps true. A stop is made by throwing from the fake fetch or database, or by setting the row as the stop leaves it; the clock is moved with fake timers. AC-14: an email left in `sending` (first, answer, follow-up) is `uncertain`, one alert, no email to the company; under 10 minutes nothing happens; the daily-limit follow-up. AC-5: an unjudged reply is judged and answered once, also with two runs at once. AC-10: a stop after the owner's answer, with and without a held email. AC-7: a second email after a person. AC-25: a stop before the alert, for `needs_you`, `stuck` and `person`; a refused alert is tried again and then not again; nothing after "Go on waiting". One case that throws doesn't stop the next.
+- `test/send-failures.test.ts`, AC-14: each notice type; first email, answer and follow-up; twice; a bad signature; an unknown id; an alert's own bounce; before the send is recorded; `person` stays; no follow-up after it; no notice text on the page or in the alert.
+- After a first email that bounced, the owner can "Go on waiting": `canGoOn()` accepts a `failed` email with a `provider_id`, since it was sent. The page says "Not delivered." for it. A refused one has no `provider_id` and no button.
+- Known and left: an alert that bounces is not noticed; an `uncertain` email has no `provider_id`, so its bounce is not matched (the owner was already told); while a case has an email left in `sending`, an unmatched notice for it answers 503 until slice 13 settles that email.
 
 **Risks:** `AGENTS.md` is 9 bytes under its cap: trim it before adding to it. Unit tests use a D1 fake because it runs the real SQL with no Docker; it is not D1, so the first deployed case is the real check. Golden slice lines move to this package in a separate PR after slice 3.
 
@@ -173,30 +198,28 @@ Slice 11 is silence only (AC-13, AC-26). Failures (AC-14) and halfway handling m
 | 8   | merged      | claude/project-thread-df8zkc | 25  |
 | 9   | merged      | claude/project-thread-cr5bah | 26  |
 | 10  | merged      | claude/project-thread-17n9mv | 27  |
-| 11  | in review   | claude/project-thread-8mhlqd |     |
-| 12  | not started |                              |     |
+| 11  | merged      | claude/project-thread-8mhlqd | 30  |
+| 12  | in review   | claude/project-thread-zhrhbs |     |
 | 13  | not started |                              |     |
+| 14  | not started |                              |     |
+| 15  | not started |                              |     |
 
 ## Next session
 
-Start line: `Build slice 12 of docs/specs/email-case-loop.md`, in a new session from latest main.
+Start line: `Build slice 13 of docs/specs/email-case-loop.md`, in a new session from latest main.
 
-Now: branch claude/project-thread-8mhlqd, uncommitted none, last `pnpm check` passed, next action merge slice 11's PR, then plan and build slice 12. Open: the maintainer has not confirmed the sender check (spec, Behaviour), the "Go on waiting" button, or the details of slices 10 and 11 (spec, Decisions). None blocks slice 12; get the answers before the first real case (slice 13).
+Now: branch claude/project-thread-zhrhbs, uncommitted none, last `pnpm check` passed, next action merge slice 12's PR, then build slice 13. Open: the maintainer has not confirmed the sender check (spec, Behaviour), the "Go on waiting" button, or the details of slices 10 to 14 (spec, Decisions). None blocks slice 13; get the answers before the first real case (slice 15).
 
-Slices 12 and 13 have only a one-line plan. Plan each in detail first, and review it as the main session. For slice 12:
+Slices 13 and 14 are planned above and already written with their tests, in one piece of about 540 lines: the patch is `specs/wip/slice-13-recovery/slices-13-14.patch` in the project's shared files, made against slice 12. Take the emails and replies (13) from it first, then the alerts (14). Without it, build from the plan. Until slice 14, an alert is lost if the app stops between recording a bounce, a reply or a stuck case and alerting.
 
-- No criterion covers what was left halfway when the app stopped. Say in the plan which tests prove it, or ask the maintainer for a criterion.
-- `answerQuestion()` makes two writes when it picks a held email. If handling stops between them, both emails have no outcome: answer only one.
-- An alert is lost if the app stops between saving a reply and alerting: `replies.alerted_at` is null then. The stuck alert has the same gap, with no such column.
-- A follow-up left in `sending` with no `claimed_at` hit the daily limit and was never sent.
-- `followUpAll()` runs hourly, one case after the other: the recovery can join it. Links in its alerts come from `cases.site`.
+Slice 15 has only a one-line plan. Plan it in detail first, and review it as the main session.
 
 Known and left: a held email that wasn't picked keeps "Not answered: the case needs you."; the 6-reply limit also counts replies whose send failed, so its text can overstate; `Reply-To` is ignored.
 
-D1's free plan allows 50 queries per run, and the hourly run makes 4 per waiting case, more for one that is due: past about 10 waiting cases, load them in fewer queries. Check before slice 13's deploy.
+D1's free plan allows 50 queries per run, and the hourly run makes 4 per waiting case, more for one that is due: past about 10 waiting cases, load them in fewer queries. The recovery adds 3, and more for each thing it finds. Check before slice 15's deploy.
 
-Slice 13 also needs a way to `person` from an `unsure` email that a person did write, and must delete `questions`. No live sample has a company that wants the owner's own address (AC-23).
+Slice 15 also needs a way to `person` from an `unsure` email that a person did write, and must delete `questions`. No live sample has a company that wants the owner's own address (AC-23).
 
 Read: the spec, `packages/app/AGENTS.md`, `packages/app/test/helpers.ts`, `packages/app/src/cases/handle-email.ts`, `packages/app/src/cases/store.ts`, `packages/app/src/cases/deliver.ts`, `packages/app/src/cases/follow-up.ts`.
 
-Lessons: Node 26 is required (`.nvmrc`); a cloud container may have an older one: install it with nvm and link `node` and `pnpm` into `~/.local/bin`, so git hooks and subagents find them. Tests are about half of a slice's core lines, and spec and handoff edits count too, so plan source at under 200. Read this whole file before writing tests: "From the spec's last review" adds rules the criteria don't show. `getEmail()` is the first email only; our answers come from `listAnswers()`. Nearly all of `pnpm check`'s time is one file, `review-verdicts.test.ts`; while building, run the app's own tests. The SDK sends the key as a bearer token. A new email kind breaks older tests that count every call: count with `notAlerts()` in `cases.test.ts`. The case page's "Go on waiting" needs the first email's state, so keep that when `getEmail()` changes. Slice 8 was planned at 250 lines and came to 862: count tests at about 300 and split at the plan. Resend's `From` can carry a company's address as the name: only `senderAddress()` reads it. "Answered below." is stored before the send, so slice 12 must look for emails left in `sending`, not only for a missing outcome.
+Lessons: Node 26 is required (`.nvmrc`); a cloud container may have an older one: install it with nvm and link `node` and `pnpm` into `~/.local/bin`, so git hooks and subagents find them. Tests are about half of a slice's core lines, and spec and handoff edits count too, so plan source at under 200. Read this whole file before writing tests: "From the spec's last review" adds rules the criteria don't show. `getEmail()` is the first email only; our answers come from `listAnswers()`. Nearly all of `pnpm check`'s time is one file, `review-verdicts.test.ts`; while building, run the app's own tests. The SDK sends the key as a bearer token. A new email kind breaks older tests that count every call: count with `notAlerts()` in `cases.test.ts`. The case page's "Go on waiting" needs the first email's state, so keep that when `getEmail()` changes. Slice 8 was planned at 250 lines and came to 862: count tests at about 300 and split at the plan. Resend's `From` can carry a company's address as the name: only `senderAddress()` reads it. "Answered below." is stored before the send, so slice 13 looks for emails left in `sending`, not only for a missing outcome. Slices 12 and 13 were planned at 200 source lines and came to 390: `store.ts` alone was 210.
