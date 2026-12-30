@@ -43,7 +43,7 @@ describe("email-case-loop", () => {
     const c = await botCase(written("reply", "Please refund 99.00 today."));
     expect([replies(c), alerts(c).length]).toEqual([[], 1]);
     expect(c.rows("cases")[0]!.state).toBe("needs_you");
-    expect(c.rows("replies")[0]!.outcome).toBeTruthy();
+    expect(c.rows("replies")[0]!.outcome).toMatch(/detail/);
     expect(c.rows("emails")).toHaveLength(1);
   });
 
@@ -59,6 +59,7 @@ describe("email-case-loop", () => {
     await c.post(`${c.path}/wait`, {});
     c.mail.writer = written("reply", "My reference is REF-9931.");
     await receive(c, { id: "in_2", from: COMPANY });
+    expect(c.rows("replies")[1]!.outcome).toMatch(/detail/);
     expect(replies(c)).toEqual([]);
     expect(c.mail.writerCalls[1]!.init.body).not.toContain("Use REF-9931.");
   });

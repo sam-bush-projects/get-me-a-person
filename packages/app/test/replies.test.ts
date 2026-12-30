@@ -198,7 +198,9 @@ describe("email-case-loop", () => {
     const text = "Please have a person look at order 1234-5678.";
     const c = await botCase(written("reply", text), {
       subject: "Ticket opened",
-      headers: { references: "<a@example.com> junk <b@example.com>" },
+      headers: {
+        references: `<a@example.com> junk <${"x".repeat(999)}@example.com> <b@example.com>`,
+      },
       message_id: "<c@example.com>",
     });
     expect(replies(c)).toHaveLength(1);
@@ -239,7 +241,8 @@ describe("email-case-loop", () => {
     expect(input.earlier).toEqual(
       expect.arrayContaining([
         { from: "company", text: "FIRST-IN" },
-        { from: "us", text: expect.stringContaining("Please have a person reply.") },
+        { from: "us", text: expect.stringContaining(FORM.problem) },
+        { from: "us", text: "Please have a person reply." },
       ]),
     );
     expect(JSON.stringify(body.system)).not.toMatch(/SECOND-IN|FIRST-IN|never arrived|1234-5678/);
@@ -270,6 +273,7 @@ describe("email-case-loop", () => {
     expect([replies(c), alerts(c).length, state(c)]).toEqual([[], 1, "needs_you"]);
     const [row] = c.rows("replies") as [Record<string, string>];
     expect(row.verdict).toBe("bot");
+    expect(row.outcome).toMatch(/can't tell/);
     expect(alerts(c)[0]!.message.subject).toContain("A bot replied and the app needs you.");
     expect(alerts(c)[0]!.message.text).toContain(row.outcome);
   });

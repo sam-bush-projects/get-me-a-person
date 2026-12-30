@@ -54,8 +54,9 @@ export async function sendEmail(
     : { state: "uncertain", reason: "The email service's answer could not be read." };
 }
 
-// `<...>` in printable ASCII, so no white space. Their ids are only copied if they look like one.
-const MESSAGE_ID = /<[!-;=?-~]+>/g;
+// `<...>` in printable ASCII, so no white space, and short. Their ids are only copied if they
+// look like one.
+const MESSAGE_ID = /<[!-;=?-~]{1,250}>/g;
 
 // Their last 20 references, then their own id. Empty without a usable id of their own.
 function thread(references: unknown, messageId: unknown) {
