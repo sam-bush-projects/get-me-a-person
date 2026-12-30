@@ -84,7 +84,7 @@ Status line: the project `statusLine` replaces your own. To keep yours, set `sta
 
 ## App deployment
 
-None of these is needed until slice 13's deploy. Run `wrangler` in `packages/app`. Keep real IDs, domains and emails out of this public repo.
+None of these is needed until slice 15's deploy. Run `wrangler` in `packages/app`. Keep real IDs, domains and emails out of this public repo.
 
 | Step                       | Command (human)                                                                                                                                                                                                         | Verify                                                           | State   |
 | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- | ------- |
@@ -95,7 +95,7 @@ None of these is needed until slice 13's deploy. Run `wrangler` in `packages/app
 | Sending domain             | Choose the domain cases send from (ask the maintainer before any DNS change). `npx wrangler secret put MAIL_DOMAIN`                                                                                                     | `npx wrangler secret list` names it                              | pending |
 | Resend API key             | In Resend, verify the sending domain (the row above; ask the maintainer before any DNS change) and create a full-access API key (sending-only keys can't read received email). `npx wrangler secret put RESEND_API_KEY` | `npx wrangler secret list` names it                              | pending |
 | Receiving mail             | Turn on receiving for the case domain in Resend and add its MX record (ask the maintainer before any DNS change)                                                                                                        | Resend shows receiving as verified                               | pending |
-| Resend webhook             | In Resend, add a webhook for `email.received` to `https://<site>/webhooks/resend`; `npx wrangler secret put RESEND_WEBHOOK_SECRET`                                                                                      | `npx wrangler secret list` names it                              | pending |
+| Resend webhook             | In Resend, add a webhook for `email.received`, `email.bounced`, `email.failed` and `email.suppressed` to `https://<site>/webhooks/resend`; `npx wrangler secret put RESEND_WEBHOOK_SECRET`                              | `npx wrangler secret list` names it                              | pending |
 | Claude API key             | In an organization with 30-day data retention (the model refuses zero retention): `npx wrangler secret put ANTHROPIC_API_KEY`. Alerts come from `alerts@<MAIL_DOMAIN>`                                                  | `npx wrangler secret list` names it                              | pending |
 | Access bypass for notices  | Zero Trust, Access: bypass exactly the path `/webhooks/resend`                                                                                                                                                          | A `POST` there with no sign-in answers 400, not the sign-in page | pending |
 
@@ -138,6 +138,6 @@ A spec stays `approved (… pending after merge)` until these are recorded in it
 | commit-conventions     | AC-7        | The Require `pr-title` row (above), then a draft PR with a bad title, after merge                                            | done 2026-12-26 (PR 122)                            |
 | usage-handoff          | AC-6        | Trusted local Pro or Max session, after merge. `check` is red at 1: restore it                                               | done 2026-12-26                                     |
 | retro-collect-week     | AC-5        | `pnpm retro:collect --since 2026-12-21 --until 2026-12-27 --repo sam-bush-projects/ai-bootstrap` after merge, `gh` signed in | done 2026-12-30                                     |
-| email-case-loop        | AC-18       | The app deployed and a second mailbox, after slice 13 merges                                                                 | pending                                             |
+| email-case-loop        | AC-18       | The app deployed and a second mailbox, after slice 15 merges                                                                 | pending                                             |
 | email-case-loop        | AC-19       | After slice 6: `ANTHROPIC_API_KEY=... pnpm --filter app samples`                                                             | pending                                             |
 | email-case-loop        | AC-22       | After slice 8: `ANTHROPIC_API_KEY=... pnpm --filter app samples:replies`, then read the replies                              | pending                                             |

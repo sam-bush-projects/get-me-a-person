@@ -16,7 +16,7 @@ const run = (c: App) => followUpAll(c.env, c.mail.fetch);
 const followUps = (c: App) => outbox(c).filter((e) => e.key?.startsWith("follow-up-"));
 const state = (c: App) => c.rows("cases").find((row) => row.id === c.id)!.state;
 const SILENT =
-  "This case is stuck: the company did not answer 2 follow-ups. Reach them another way, or go on waiting.";
+  "This case is stuck: no person answered 2 follow-ups. Reach them another way, or go on waiting.";
 
 // Nothing just before that day; then two runs at once.
 async function due(c: App, days: number) {
@@ -64,7 +64,7 @@ describe("email-case-loop", () => {
       [0, 1].map((day) => `follow-up-${c.id}-${time(day).toISOString()}`),
     );
     expect(alerts(c).map((a) => a.key)).toEqual([`alert-stuck-${c.id}-${time(4).toISOString()}`]);
-    expect(alerts(c)[0]!.message.subject).toContain("The company has not answered.");
+    expect(alerts(c)[0]!.message.subject).toContain("No person has answered.");
     expect(alerts(c)[0]!.message.text).toContain(SILENT);
     expect(alerts(c)[0]!.message.text).toContain(`${SITE}/cases/${c.id}`);
     expect(state(c)).toBe("stuck");
@@ -127,6 +127,8 @@ describe("email-case-loop", () => {
       ["donotreply_1@example.com", "do-not-reply.eu@example.com"],
       "help@example.com",
     ],
+    ["mailer-daemon", ["kim@example.com", "MAILER-DAEMON@example.com"], "kim@example.com"],
+    ["postmaster", ["postmaster@example.com"], "help@example.com"],
     ["a name like it", ["noreplyton@example.com"], "noreplyton@example.com"],
   ])("AC-26: after %s the follow-up goes to the right one", async (_, writers, to) => {
     const c = await sentCase();

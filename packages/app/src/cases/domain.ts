@@ -20,9 +20,16 @@ export function afterVerdict(verdict: Verdict): CaseState | null {
 }
 
 // "Go on waiting": only if there is something to wait for.
-export function canGoOn(state: CaseState, firstEmail: EmailState) {
+export function canGoOn(
+  state: CaseState,
+  firstEmail: { state: EmailState; provider_id: string | null },
+) {
   const stopped = state === "needs_you" || state === "stuck";
-  return stopped && (firstEmail === "sent" || firstEmail === "uncertain");
+  // `failed` with a provider id: the service took it, then it bounced.
+  const { state: email, provider_id } = firstEmail;
+  return (
+    stopped && (email === "sent" || email === "uncertain" || (email === "failed" && !!provider_id))
+  );
 }
 
 // Only then does the page show the open question. `claimAnswer()` checks it again.
@@ -61,7 +68,8 @@ export function isFromCompany(
   return theirs === ours || theirs.endsWith(`.${ours}`) || ours.endsWith(`.${theirs}`);
 }
 
-const NO_REPLY = /(^|[+_.-])(no|do[-_.]?not)[-_.]?reply([+_.-][^@]*)?@/i;
+// Also the addresses that bounces come from.
+const NO_REPLY = /(^|[+_.-])((no|do[-_.]?not)[-_.]?reply|mailer-daemon|postmaster)([+_.-][^@]*)?@/i;
 
 // Who gets our next email: the newest writer from the company that takes answers.
 export function lastWriter(
@@ -85,7 +93,7 @@ export function threadHeaders(thread: string) {
 }
 
 export const SILENT =
-  "This case is stuck: the company did not answer 2 follow-ups. Reach them another way, or go on waiting.";
+  "This case is stuck: no person answered 2 follow-ups. Reach them another way, or go on waiting.";
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -102,6 +110,13 @@ export function followUpStep(now: string, starts: string[], theirs: string[], fo
 
 export const followUpBody = (firstBody: string) =>
   `I am following up on this email. No person has answered it yet.\n\n${firstBody}`;
+
+// Why an email of ours did not arrive, by the type of the notice. Never the notice's own text.
+export const BOUNCES: Record<string, string> = {
+  "email.bounced": "It bounced: the company's mail server refused it.",
+  "email.failed": "The email service could not send it.",
+  "email.suppressed": "The email service blocks this address after an earlier bounce or complaint.",
+};
 
 // Caps what two bots answering each other could send.
 export const MAX_SENDS_PER_DAY = 50;
