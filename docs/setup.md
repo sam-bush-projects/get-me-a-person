@@ -120,3 +120,6 @@ A spec stays `approved (… pending after merge)` until these are recorded in it
 | retro-collect-accuracy | AC-5        | `pnpm retro:collect --since 2026-12-13` after merge, `gh` signed in               | done 2026-12-26                                     |
 | commit-conventions     | AC-7        | The Require `pr-title` row (above), then a draft PR with a bad title, after merge | done 2026-12-26 (PR 122)                            |
 | usage-handoff          | AC-6        | Trusted local Pro or Max session, after merge. `check` is red at 1: restore it    | done 2026-12-26                                     |
+| email-case-loop        | AC-18       | The app deployed and a second mailbox, after slice 8 merges                       | pending                                             |
+| email-case-loop        | AC-19       | A Claude API key, after slice 4 merges                                            | pending                                             |
+| email-case-loop        | AC-22       | A Claude API key, after slice 5 merges                                            | pending                                             |

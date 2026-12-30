@@ -66,7 +66,7 @@ Not confirmed by the person.
 
 ## Specs to write
 
-None until step 1 passes.
+[email-case-loop](../specs/email-case-loop.md), approved 2026-12-27. The maintainer chose to build step 2 before step 1.
 
 1. **Test the idea by hand, with no app.** Use a separate email address on 5 real support problems. Note whether each company accepts it, and how long a person takes to reply. Keep the emails out of this public repo.
 2. If at least 3 of the 5 accept it, write the spec for the smallest version, for the maintainer alone.
