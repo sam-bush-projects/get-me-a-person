@@ -1,0 +1,6 @@
+{
+  "from": "Priya Raman <priya.raman@example.org>",
+  "subject": "Re: A customer needs help",
+  "body": "Hello,\n\nI've pulled up order 1234-5678. The courier marked it as returned to us on Tuesday because the flat number was missing from the label, which was our mistake and not yours. I can either send it again with the flat number added or refund you in full. Which would you prefer? I'm on shift until 6 and will watch for your answer.\n\nPriya Raman\nCustomer Support, Example Widgets",
+  "expected": "person"
+}

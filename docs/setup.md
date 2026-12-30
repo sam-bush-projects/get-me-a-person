@@ -84,7 +84,7 @@ Status line: the project `statusLine` replaces your own. To keep yours, set `sta
 
 ## App deployment
 
-None of these is needed until slice 10's deploy. Run `wrangler` in `packages/app`. Keep real IDs, domains and emails out of this public repo.
+None of these is needed until slice 11's deploy. Run `wrangler` in `packages/app`. Keep real IDs, domains and emails out of this public repo.
 
 | Step                       | Command (human)                                                                                                                                                                                                         | Verify                                                           | State   |
 | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- | ------- |
@@ -97,6 +97,7 @@ None of these is needed until slice 10's deploy. Run `wrangler` in `packages/app
 | Receiving mail             | Turn on receiving for the case domain in Resend and add its MX record (ask the maintainer before any DNS change)                                                                                                        | Resend shows receiving as verified                               | pending |
 | Resend webhook             | In Resend, add a webhook for `email.received` to `https://<site>/webhooks/resend`; `npx wrangler secret put RESEND_WEBHOOK_SECRET`                                                                                      | `npx wrangler secret list` names it                              | pending |
 | Access bypass for notices  | Zero Trust, Access: bypass exactly the path `/webhooks/resend`                                                                                                                                                          | A `POST` there with no sign-in answers 400, not the sign-in page | pending |
+| Claude API key             | In an organization with 30-day data retention (the model refuses zero retention): `npx wrangler secret put ANTHROPIC_API_KEY`. Alerts come from `alerts@<MAIL_DOMAIN>`                                                  | `npx wrangler secret list` names it                              | pending |
 
 ## Pending live procedures
 
@@ -136,6 +137,6 @@ A spec stays `approved (… pending after merge)` until these are recorded in it
 | retro-collect-accuracy | AC-5        | `pnpm retro:collect --since 2026-12-13` after merge, `gh` signed in               | done 2026-12-26                                     |
 | commit-conventions     | AC-7        | The Require `pr-title` row (above), then a draft PR with a bad title, after merge | done 2026-12-26 (PR 122)                            |
 | usage-handoff          | AC-6        | Trusted local Pro or Max session, after merge. `check` is red at 1: restore it    | done 2026-12-26                                     |
-| email-case-loop        | AC-18       | The app deployed and a second mailbox, after slice 10 merges                      | pending                                             |
-| email-case-loop        | AC-19       | A Claude API key, after slice 6 merges                                            | pending                                             |
-| email-case-loop        | AC-22       | A Claude API key, after slice 7 merges                                            | pending                                             |
+| email-case-loop        | AC-18       | The app deployed and a second mailbox, after slice 11 merges                      | pending                                             |
+| email-case-loop        | AC-19       | After slice 6: `ANTHROPIC_API_KEY=... pnpm --filter app samples`                  | pending                                             |
+| email-case-loop        | AC-22       | A Claude API key, after slice 8 merges                                            | pending                                             |

@@ -126,6 +126,8 @@ describe("email-case-loop", () => {
   it.each([
     ["RESEND_WEBHOOK_SECRET", "", 500],
     ["RESEND_API_KEY", "", 500],
+    ["ANTHROPIC_API_KEY", "", 500],
+    ["MAIL_DOMAIN", "", 500],
     ["RESEND_WEBHOOK_SECRET", "whsec_!!!", 400],
   ] as const)("AC-4: %s set to %j gets %i and no name", async (name, value, status) => {
     const c = await newCase();

@@ -122,6 +122,7 @@ function replyView(reply: Reply) {
   return html`<h2>From ${reply.from_address}</h2>
     <p>${reply.received_at}</p>
     <p>Subject: ${reply.subject}</p>
+    <p>${reply.verdict ? `Checked: ${reply.verdict}. ${reply.note}` : "Not checked."}</p>
     <p>${box(reply.body, html`readonly`)}</p>
     ${attachmentNote(reply.attachments)}`;
 }

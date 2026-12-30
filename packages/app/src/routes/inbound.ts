@@ -1,5 +1,6 @@
 import type { Env } from "../app.js";
 import { replyBody } from "../cases/domain.js";
+import { handleReply } from "../cases/handle-email.js";
 import * as store from "../cases/store.js";
 import { fetchReceived } from "../email/resend.js";
 import { verifyNotice } from "../email/webhook.js";
@@ -36,7 +37,8 @@ export async function inbound(request: Request, env: Env, send: typeof fetch) {
   const key = network(request.headers.get("CF-Connecting-IP") ?? "");
   if (!(await env.NOTICE_LIMIT.limit({ key })).success) return answer(429);
   const secret = env.RESEND_WEBHOOK_SECRET;
-  if (!secret || !env.RESEND_API_KEY) return answer(500);
+  const settings = [secret, env.RESEND_API_KEY, env.ANTHROPIC_API_KEY, env.MAIL_DOMAIN];
+  if (!settings.every(Boolean)) return answer(500);
   const rawBody = await request.text();
   if (!(await verifyNotice(request.headers, rawBody, secret, Date.now()))) return answer(400);
   const notice = readNotice(rawBody);
@@ -46,6 +48,8 @@ export async function inbound(request: Request, env: Env, send: typeof fetch) {
   const email = await fetchReceived(send, env.RESEND_API_KEY, notice.id);
   if (!email) return answer(502);
   const reply = { ...email, body: replyBody(email.body), email_id: notice.id };
-  await store.addReply(env.DB, caseIds, reply);
+  const { origin } = new URL(request.url);
+  const added = await store.addReply(env.DB, caseIds, reply);
+  await Promise.all(added.map((caseId) => handleReply(env, send, origin, caseId, reply)));
   return answer(200);
 }

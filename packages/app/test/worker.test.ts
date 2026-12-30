@@ -18,17 +18,28 @@ afterAll(() => void server.close());
 // The worker caches its key set per module, so each test loads a fresh one.
 beforeEach(() => vi.resetModules());
 
-async function statusFor(teamDomain: string, key?: CryptoKey) {
+async function serve(teamDomain: string, key?: CryptoKey) {
   const { default: worker } = await import("../src/worker.js");
   const token = await signIn({ claims: { iss: teamDomain }, ...(key && { key }) });
   const headers = { "Cf-Access-Jwt-Assertion": token };
   const request = new Request("https://app.example.com/", { headers });
-  return (await worker.fetch(request, testEnv({ TEAM_DOMAIN: teamDomain }))).status;
+  const waited: Promise<unknown>[] = [];
+  const ctx = { waitUntil: (promise: Promise<unknown>) => void waited.push(promise) };
+  const response = await worker.fetch(request, testEnv({ TEAM_DOMAIN: teamDomain }), ctx);
+  return { response, waited };
 }
+const statusFor = async (...args: Parameters<typeof serve>) =>
+  (await serve(...args)).response.status;
 
 describe("email-case-loop", () => {
   it("AC-1: the worker serves the owner, checked against the team's published keys", async () => {
     expect(await statusFor(domain)).toBe(200);
+  });
+
+  it("AC-7: the worker keeps working on a request after the caller hangs up", async () => {
+    const { response, waited } = await serve(domain);
+    expect(waited).toHaveLength(1);
+    expect(await waited[0]).toBe(response);
   });
 
   it("AC-1: the worker refuses a token signed by another key", async () => {

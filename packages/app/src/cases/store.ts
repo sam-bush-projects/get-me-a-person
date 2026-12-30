@@ -1,7 +1,7 @@
 // All SQL lives here.
 import type { Db } from "../db.js";
-import { afterSend, MAX_APPROVALS_PER_HOUR } from "./domain.js";
-import type { CaseState, EmailState, SendResult } from "./domain.js";
+import { afterSend, afterVerdict, MAX_APPROVALS_PER_HOUR } from "./domain.js";
+import type { CaseState, EmailState, SendResult, Verdict } from "./domain.js";
 
 export interface CaseSummary {
   id: string;
@@ -32,7 +32,11 @@ export interface Reply {
   body: string;
   attachments: number;
   received_at: string;
+  verdict: Verdict | null;
+  note: string | null;
 }
+
+export type NewReply = Omit<Reply, "verdict" | "note">;
 
 export async function listCases(db: Db) {
   const query = "SELECT id, company, state FROM cases ORDER BY created_at DESC";
@@ -97,7 +101,10 @@ export async function recordSend(db: Db, caseId: string, emailId: string, result
     db
       .prepare("UPDATE emails SET state = ?, reason = ?, provider_id = ? WHERE id = ?")
       .bind(state.email, reason, providerId, emailId),
-    db.prepare("UPDATE cases SET state = ? WHERE id = ?").bind(state.case, caseId),
+    // Only out of `draft`: a reply judged during a slow send keeps its verdict.
+    db
+      .prepare("UPDATE cases SET state = ? WHERE id = ? AND state = 'draft'")
+      .bind(state.case, caseId),
   ]);
 }
 
@@ -108,14 +115,14 @@ export async function findCases(db: Db, addresses: string[]) {
   return (results as { id: string }[]).map((c) => c.id);
 }
 
-// One copy per case: a notice can be delivered again.
-export async function addReply(db: Db, caseIds: string[], r: Reply) {
-  await db
+// One copy per case: a notice can be delivered again. Returns the cases where it is new.
+export async function addReply(db: Db, caseIds: string[], r: NewReply) {
+  const { results } = await db
     .prepare(
       `INSERT INTO replies
         (case_id, email_id, from_address, subject, body, attachments, received_at)
         SELECT value, ?, ?, ?, ?, ?, ? FROM json_each(?) WHERE true
-        ON CONFLICT DO NOTHING`,
+        ON CONFLICT DO NOTHING RETURNING case_id`,
     )
     .bind(
       r.email_id,
@@ -126,7 +133,29 @@ export async function addReply(db: Db, caseIds: string[], r: Reply) {
       r.received_at,
       JSON.stringify(caseIds),
     )
-    .run();
+    .all();
+  return (results as { case_id: string }[]).map((row) => row.case_id);
+}
+
+// `person` is final: a verdict that arrives late never replaces it.
+export async function recordVerdict(
+  db: Db,
+  caseId: string,
+  emailId: string,
+  verdict: Verdict,
+  note: string,
+) {
+  const state = afterVerdict(verdict);
+  const statements = [
+    db
+      .prepare("UPDATE replies SET verdict = ?, note = ? WHERE case_id = ? AND email_id = ?")
+      .bind(verdict, note, caseId, emailId),
+  ];
+  if (state) {
+    const query = "UPDATE cases SET state = ? WHERE id = ? AND state != 'person'";
+    statements.push(db.prepare(query).bind(state, caseId));
+  }
+  await db.batch(statements);
 }
 
 export async function listReplies(db: Db, caseId: string) {

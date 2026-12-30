@@ -1,0 +1,6 @@
+{
+  "from": "Support <support@example.org>",
+  "subject": "Re: A customer needs help",
+  "body": "Hi,\n\nThanks for getting in touch. We've looked into this and passed it to the relevant team. We'll update you as soon as we can.\n\nBest,\nAlex",
+  "expected": "unsure"
+}

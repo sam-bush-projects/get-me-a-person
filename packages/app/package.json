@@ -5,12 +5,14 @@
   "type": "module",
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "samples": "vitest run --config vitest.samples.config.ts"
   },
   "devDependencies": {
     "@ai-bootstrap/test-utils": "workspace:*"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "1.25.0",
     "jose": "6.3.1"
   }
 }

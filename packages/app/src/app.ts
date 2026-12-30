@@ -9,6 +9,7 @@ export interface Env extends OwnerSettings {
   DB: Db;
   RESEND_API_KEY: string;
   MAIL_DOMAIN: string;
+  ANTHROPIC_API_KEY: string;
   RESEND_WEBHOOK_SECRET: string;
   NOTICE_LIMIT: { limit(options: { key: string }): Promise<{ success: boolean }> };
 }

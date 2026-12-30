@@ -1,0 +1,6 @@
+{
+  "from": "Customer Care <care@example.com>",
+  "subject": "Re: A customer needs help",
+  "body": "Thank you for reaching out! I understand you're concerned about a missing order. Here are some resources that may help:\n\n> \"Most parcels arrive within 5 to 7 working days. Tracking can take up to 48 hours to update.\" (Help Centre: Where is my order?)\n\n> \"If tracking shows delivered, please check with neighbours and safe places.\" (Help Centre: Missing parcels)\n\nDid this answer your question? If you need further assistance, simply reply to this email.",
+  "expected": "bot"
+}
