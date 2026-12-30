@@ -147,6 +147,14 @@ describe("email-case-loop", () => {
     expect(outcomes()).toEqual(["Taken up with a later email.", "Answered below."]);
   });
 
+  it("AC-10: of two held bot emails the last one is answered", async () => {
+    const c = await askedCase();
+    await receive(c, { id: "in_2", from: COMPANY, created_at: "2026-02-02" });
+    await receive(c, { id: "in_3", from: COMPANY, created_at: "2026-02-03" });
+    await answer(c, "ZZ9 9ZZ");
+    expect(replies(c).map((r) => r.key)).toEqual([`reply-${c.id}-in_3`]);
+  });
+
   it("AC-10: a held email older than the one that asked is not answered instead", async () => {
     const c = await askedCase();
     await receive(c, { id: "in_0", from: COMPANY, created_at: "2026-01-01" });
