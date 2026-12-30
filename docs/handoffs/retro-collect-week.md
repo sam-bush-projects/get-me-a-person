@@ -13,18 +13,18 @@ Reviewed 2026-12-30 by the main session. This repo doesn't build the slices itse
 
 ## Slices
 
-| #   | State       | Branch                       | PR  |
-| --- | ----------- | ---------------------------- | --- |
-| 1   | in review   | claude/project-thread-plkv3s |     |
-| 2   | not started |                              |     |
+| #   | State     | Branch                       | PR  |
+| --- | --------- | ---------------------------- | --- |
+| 1   | merged    | claude/project-thread-plkv3s | #14 |
+| 2   | in review | claude/project-thread-ihk8e0 |     |
 
 ## Next session
 
-Start line: `Build slice 2 of docs/specs/retro-collect-week.md`, in a new session from latest main.
+Start line: `Record AC-5 of docs/specs/retro-collect-week.md and close the spec`, in a new session from latest main, once slice 2's PR is merged.
 
-Now: branch claude/project-thread-plkv3s, uncommitted none, last `pnpm check` passed, next action port slice 2 once the template has merged it (mark slice 1 merged first). Slice 2 is the last: after its merge, run AC-5 and record it, set the spec to `implemented` there and in the index, then delete this file.
+Now: branch claude/project-thread-ihk8e0, uncommitted none, last `pnpm check` passed, next action once slice 2's PR is merged: mark slice 2 merged, run AC-5 and record it in the spec, set the spec to `implemented` there and in the index, mark the `docs/setup.md` row done, move any lessons out of this file, then delete it.
 
-Read: the spec, this file, the template's slice 2 PR, `.claude/skills/port-template/SKILL.md`.
+Read: the spec, this file, the AC-5 row in `docs/setup.md`.
 
 Lessons:
 
