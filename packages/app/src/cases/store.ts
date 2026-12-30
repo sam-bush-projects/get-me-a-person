@@ -1,6 +1,6 @@
 // All SQL lives here.
 import type { Db } from "../db.js";
-import { afterSend, afterVerdict, MAX_APPROVALS_PER_HOUR } from "./domain.js";
+import { afterSend, afterVerdict, MAX_APPROVALS_PER_HOUR, MAX_SENDS_PER_DAY } from "./domain.js";
 import type { CaseState, EmailState, SendResult, Verdict } from "./domain.js";
 
 export interface CaseSummary {
@@ -24,6 +24,8 @@ export interface Email {
   body: string;
   state: EmailState;
   reason: string | null;
+  answers: string | null;
+  claimed_at: string | null;
 }
 
 export interface Reply {
@@ -34,6 +36,8 @@ export interface Reply {
   attachments: number;
   received_at: string;
   authenticated: number;
+  // Message ids for our answer's headers, the last one theirs.
+  thread: string;
   outcome: string | null;
   verdict: Verdict | null;
   note: string | null;
@@ -74,10 +78,17 @@ export async function getCase(db: Db, id: string) {
   return (await db.prepare("SELECT * FROM cases WHERE id = ?").bind(id).first()) as Case | null;
 }
 
-// Outgoing only, one per case so far. What companies send is in `replies`.
+// The first email. `emails` is outgoing only: what companies send is in `replies`.
 export async function getEmail(db: Db, caseId: string) {
-  const query = "SELECT * FROM emails WHERE case_id = ?";
+  const query = "SELECT * FROM emails WHERE case_id = ? AND answers IS NULL";
   return (await db.prepare(query).bind(caseId).first()) as Email;
+}
+
+export async function listAnswers(db: Db, caseId: string) {
+  const query =
+    "SELECT * FROM emails WHERE case_id = ? AND answers IS NOT NULL ORDER BY created_at";
+  const { results } = await db.prepare(query).bind(caseId).all();
+  return results as Email[];
 }
 
 // True for only one caller: the one that may send. The limit is counted in the same statement,
@@ -89,9 +100,41 @@ export async function claimDraft(db: Db, emailId: string, body: string) {
     .prepare(
       `UPDATE emails SET state = 'sending', body = ?, claimed_at = ?
         WHERE id = ? AND state = 'draft'
-        AND (SELECT COUNT(*) FROM emails WHERE claimed_at > ?) < ?`,
+        AND (SELECT COUNT(*) FROM emails WHERE claimed_at > ? AND answers IS NULL) < ?`,
     )
     .bind(body, new Date(now).toISOString(), emailId, hourAgo, MAX_APPROVALS_PER_HOUR)
+    .run();
+  return meta.changes === 1;
+}
+
+// One statement, so neither a change of state nor the daily limit can be passed by. True: send it.
+export async function claimReply(
+  db: Db,
+  caseId: string,
+  email: Pick<Email, "id" | "to_address" | "subject" | "body"> & { answers: string },
+) {
+  const now = new Date().toISOString();
+  const dayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+  const { meta } = await db
+    .prepare(
+      `INSERT INTO emails
+        (id, case_id, to_address, subject, body, state, created_at, claimed_at, answers)
+        SELECT ?, id, ?, ?, ?, 'sending', ?, ?, ? FROM cases
+        WHERE id = ? AND state IN ('draft', 'waiting')
+        AND (SELECT COUNT(*) FROM emails WHERE claimed_at > ?) < ?`,
+    )
+    .bind(
+      email.id,
+      email.to_address,
+      email.subject,
+      email.body,
+      now,
+      now,
+      email.answers,
+      caseId,
+      dayAgo,
+      MAX_SENDS_PER_DAY,
+    )
     .run();
   return meta.changes === 1;
 }
@@ -104,9 +147,12 @@ export async function recordSend(db: Db, caseId: string, emailId: string, result
     db
       .prepare("UPDATE emails SET state = ?, reason = ?, provider_id = ? WHERE id = ?")
       .bind(state.email, reason, providerId, emailId),
-    // Only out of `draft`: a reply judged during a slow send keeps its verdict.
+    // `waiting` only out of `draft`: a reply judged during a slow send keeps its verdict.
     db
-      .prepare("UPDATE cases SET state = ? WHERE id = ? AND state = 'draft'")
+      .prepare(
+        `UPDATE cases SET state = ? WHERE id = ?
+          AND ${result.state === "sent" ? "state = 'draft'" : "state != 'person'"}`,
+      )
       .bind(state.case, caseId),
   ]);
 }
@@ -140,8 +186,9 @@ export async function addReply(db: Db, caseIds: string[], r: NewReply) {
   const { results } = await db
     .prepare(
       `INSERT INTO replies
-        (case_id, email_id, from_address, subject, body, attachments, received_at, authenticated)
-        SELECT value, ?, ?, ?, ?, ?, ?, ? FROM json_each(?) WHERE true
+        (case_id, email_id, from_address, subject, body, attachments, received_at,
+          authenticated, thread)
+        SELECT value, ?, ?, ?, ?, ?, ?, ?, ? FROM json_each(?) WHERE true
         ON CONFLICT DO NOTHING RETURNING case_id`,
     )
     .bind(
@@ -152,6 +199,7 @@ export async function addReply(db: Db, caseIds: string[], r: NewReply) {
       r.attachments,
       r.received_at,
       r.authenticated,
+      r.thread,
       JSON.stringify(caseIds),
     )
     .all();
@@ -185,7 +233,7 @@ export async function recordOutcome(
   caseId: string,
   emailId: string,
   outcome: string,
-  needsOwner: boolean,
+  needsOwner = false,
 ) {
   const query = "UPDATE replies SET outcome = ? WHERE case_id = ? AND email_id = ?";
   const statements = [db.prepare(query).bind(outcome, caseId, emailId)];

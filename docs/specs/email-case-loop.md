@@ -40,7 +40,7 @@ A company's support email is answered by a bot, and getting past it takes many r
   - `unsure`, or anything the facts don't cover: ask the owner. Send nothing until they answer.
   - After a `person`, each later email on the case is sent to the owner too, without asking the AI.
   - A company that insists on the owner's own address: ask the owner, with a ready message to send from it.
-- **Sender check:** before an automatic reply, plain code checks that the email really came from the company: it passed the mail server's sender check and is from the support address's own domain. When the app can't tell, it sends nothing and asks the owner. Not yet confirmed by the maintainer.
+- **Sender check:** before an automatic reply, plain code checks that the email really came from the company: it passed the mail server's sender check and is from the support address's own domain, a subdomain of it or its parent. When the app can't tell, it sends nothing and asks the owner. Not yet confirmed by the maintainer.
 - **Never agrees:** a reply never accepts an offer, agrees to terms or claims to be the owner. The AI is told so. AC-22 tests it on samples; plain code can't prove it for every email.
 - **Replies go** to the address that wrote last on the case. A follow-up goes there too, or to the support address if nobody has written.
 - **Reply check:** before a reply is sent, plain code blocks it if it has a number, email address or link that is not in the owner's problem or facts, or the company's emails.
@@ -160,6 +160,7 @@ Slice 8 also tests the parts of AC-6 and AC-9 that send nothing: a receipt, the 
 - 2026-12-30: clarified under Behaviour, from this spec's last review: how the owner goes on from `needs you`. A building agent chose the "Go on waiting" button, not the maintainer. No criterion changed.
 - 2026-12-30: the sender check under Behaviour, because anyone who learns a case's address could forge an email. The project's coordinator chose it, not the maintainer, who has not confirmed it. The rule is one function, `isFromCompany()`, so it is easy to change. A company that answers from another domain, such as its help desk's, makes the case `needs you`. No criterion changed.
 - 2026-12-30: slice 8 came to 862 lines, so it was split in two: write and check the answer, then send it. Later slices moved up by one. A building agent chose this, not the maintainer. No criterion changed.
+- 2026-12-30: clarified under Behaviour, in slice 9: the sender check also accepts a subdomain of the support address's domain, and its parent. Slice 8 already worked this way; slice 9 is the first to send because of it. It is part of the coordinator's choice above, so the maintainer has not confirmed it either. The project's coordinator decided it doesn't block slice 9. No real case is opened before slice 12.
 
 ## Dependencies
 

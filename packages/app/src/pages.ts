@@ -98,11 +98,14 @@ const STATUS = {
 const box = (text: string, attributes: Html) => html`<textarea ${attributes} rows="15" cols="40">
 ${text}</textarea>`;
 
+// An email that was approved or claimed: its state and the text as sent.
+function sentView(email: Email) {
+  return html`<p>${STATUS[email.state as keyof typeof STATUS]} ${email.reason ?? ""}</p>
+    <p>${box(withAssistantLine(email.body), html`readonly`)}</p>`;
+}
+
 function emailView(caseId: string, email: Email) {
-  if (email.state !== "draft") {
-    return html`<p>${STATUS[email.state]} ${email.reason ?? ""}</p>
-      <p>${box(withAssistantLine(email.body), html`readonly`)}</p>`;
-  }
+  if (email.state !== "draft") return sentView(email);
   return html`<p>Nothing is sent until you approve. The email starts with:</p>
     <p>${ASSISTANT_LINE}</p>
     <form method="post" action="/cases/${caseId}/approve">
@@ -118,14 +121,15 @@ function attachmentNote(count: number) {
     : html`<p>This email had ${count} attachments. They are not stored.</p>`;
 }
 
-function replyView(reply: Reply) {
+function replyView(reply: Reply, answer?: Email) {
   return html`<h2>From ${reply.from_address}</h2>
     <p>${reply.received_at}</p>
     <p>Subject: ${reply.subject}</p>
     <p>${reply.verdict ? `Checked: ${reply.verdict}. ${reply.note}` : "Not checked."}</p>
     <p>${box(reply.body, html`readonly`)}</p>
     ${attachmentNote(reply.attachments)}
-    <p>${reply.outcome ?? ""}</p>`;
+    <p>${reply.outcome ?? ""}</p>
+    ${answer ? sentView(answer) : ""}`;
 }
 
 function goOnButton(c: Case, email: Email) {
@@ -135,7 +139,7 @@ function goOnButton(c: Case, email: Email) {
   </form>`;
 }
 
-export function casePage(c: Case, email: Email, replies: Reply[]) {
+export function casePage(c: Case, email: Email, replies: Reply[], answers: Email[]) {
   return page(
     c.company,
     html`<p><a href="/">All cases</a></p>
@@ -144,6 +148,12 @@ export function casePage(c: Case, email: Email, replies: Reply[]) {
       ${goOnButton(c, email)}
       <p>To: ${email.to_address}</p>
       <p>Subject: ${email.subject}</p>
-      ${emailView(c.id, email)} ${replies.map(replyView)}`,
+      ${emailView(c.id, email)}
+      ${replies.map((r) =>
+        replyView(
+          r,
+          answers.find((a) => a.answers === r.email_id),
+        ),
+      )}`,
   );
 }

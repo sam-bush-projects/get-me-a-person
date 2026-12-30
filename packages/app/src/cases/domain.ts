@@ -32,6 +32,8 @@ export const isPlainAddress = (text: string) => text.length <= 254 && ADDRESS.te
 // The address of a From line: the `<...>` it ends with, or the whole text. Null if not one.
 export function senderAddress(from: string) {
   const text = from.trim();
+  // Two addresses: no telling which one was checked.
+  if (text.replace(/"[^"]*"/g, "").split("@").length > 2) return null;
   const open = text.lastIndexOf("<");
   const address = open >= 0 && text.endsWith(">") ? text.slice(open + 1, -1) : text;
   return isPlainAddress(address) ? address : null;
@@ -54,6 +56,9 @@ export function isFromCompany(
   if (SHARED.test(ours)) return sender === support;
   return theirs === ours || theirs.endsWith(`.${ours}`) || ours.endsWith(`.${theirs}`);
 }
+
+// Caps what two bots answering each other could send.
+export const MAX_SENDS_PER_DAY = 50;
 
 // The random part is how incoming mail finds its case, so it must not be guessable.
 export function caseAddress(domain: string) {

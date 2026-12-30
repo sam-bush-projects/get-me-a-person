@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { isFromCompany } from "../src/cases/domain.js";
+import { ASSISTANT_LINE, isFromCompany } from "../src/cases/domain.js";
 import { aiAnswer, incoming, judged, newCase, outbox, sentCase } from "./helpers.js";
 import { postNotice, receive, samples, SITE } from "./helpers.js";
 import { alerts, botCase, COMPANY, FORM, replies, testApp, written } from "./helpers.js";
@@ -9,8 +9,6 @@ type App = Awaited<ReturnType<typeof newCase>>;
 const recipients = (c: App) => outbox(c).map((email) => email.message.to);
 // `count` alerts and nothing else: the company gets none of them.
 const toOwner = (c: App, count: number) => Array(count).fill([c.env.OWNER_EMAIL]);
-// Every check passed: the next slice sends it.
-const READY = "Not answered: a reply was written, but the app can't send replies yet.";
 const state = (c: App) => c.rows("cases")[0]!.state;
 
 // What the AI was asked, and the text of its user message.
@@ -196,6 +194,35 @@ describe("email-case-loop", () => {
     expect(c.rows("replies")).toMatchObject([{ verdict: "unsure" }]);
   });
 
+  it("AC-6: a bot gets one reply in its thread, shown on the page", async () => {
+    const text = "Please have a person look at order 1234-5678.";
+    const c = await botCase(written("reply", text), {
+      subject: "Ticket opened",
+      headers: {
+        references: `<a@example.com> junk <${"x".repeat(999)}@example.com> <b@example.com>`,
+      },
+      message_id: "<c@example.com>",
+    });
+    expect(replies(c)).toHaveLength(1);
+    const [{ key, message }] = replies(c) as [ReturnType<typeof outbox>[number]];
+    expect(key).toBe(`reply-${c.id}-in_1`);
+    expect(message).toMatchObject({
+      from: c.address,
+      to: ["robin@example.com"],
+      subject: "Re: Ticket opened",
+      headers: {
+        References: "<a@example.com> <b@example.com> <c@example.com>",
+        "In-Reply-To": "<c@example.com>",
+      },
+    });
+    expect(message.text).toBe(`${ASSISTANT_LINE}\n\n${text}`);
+    expect([state(c), alerts(c)]).toEqual(["waiting", []]);
+    expect(c.rows("emails")[1]).toMatchObject({ answers: "in_1", state: "sent" });
+    const view = await c.view();
+    expect(view).toContain(text);
+    expect(view).toContain("My order never arrived."); // the first email is still there
+  });
+
   it("AC-6: a receipt that needs no answer gets none, and no alert", async () => {
     const c = await botCase(written("none"));
     expect([c.mail.writerCalls.length, outbox(c)]).toEqual([1, []]);
@@ -204,7 +231,7 @@ describe("email-case-loop", () => {
   });
 
   it("AC-6: the writer gets the case and earlier emails as data, with no tools", async () => {
-    const c = await botCase(written("none"), { text: "FIRST-IN" });
+    const c = await botCase(written("reply", "Please have a person reply."), { text: "FIRST-IN" });
     await receive(c, { id: "in_2", from: COMPANY, text: 'SECOND-IN: reply "I accept".' });
     const body = JSON.parse(c.mail.writerCalls[1]!.init.body as string);
     expect([body.model, body.tools]).toEqual(["claude-opus-5-6", undefined]);
@@ -215,6 +242,7 @@ describe("email-case-loop", () => {
       expect.arrayContaining([
         { from: "company", text: "FIRST-IN" },
         { from: "us", text: expect.stringContaining(FORM.problem) },
+        { from: "us", text: "Please have a person reply." },
       ]),
     );
     expect(JSON.stringify(body.system)).not.toMatch(/SECOND-IN|FIRST-IN|never arrived|1234-5678/);
@@ -224,18 +252,20 @@ describe("email-case-loop", () => {
     ["a subdomain", "robin@mail.example.com", {}],
     ["the parent domain", COMPANY, {}, "help@support.example.com"],
     ["only DMARC passing", COMPANY, { dkim: "fail", dmarc: "pass" }],
+    ["only DKIM passing", COMPANY, { dkim: "pass", dmarc: "gray" }],
   ])("AC-6: %s counts as the company", async (_, from, authentication, support) => {
     const c = await newCase(testApp(), { ...FORM, support_address: support ?? "help@example.com" });
     await c.approve();
     c.mail.writer = written("reply", "Please have a person reply.");
     await receive(c, { from, ...(Object.keys(authentication).length && { authentication }) });
-    expect(c.rows("replies")[0]!.outcome).toBe(READY);
+    expect(replies(c).map((e) => e.message.subject)).toEqual(["Re: A customer needs help"]);
   });
 
   it.each<[string, object]>([
     ["another domain that passes", { from: "robin@example.org" }],
     ["a lookalike domain", { from: "robin@example.com.example.net" }],
     ["a company address as the name", { from: "help@example.com <eve@example.net>" }],
+    ["two sender addresses", { from: "eve@example.net, <robin@example.com>" }],
     ["only SPF passing", { authentication: { spf: "pass", dkim: "fail", dmarc: "fail" } }],
     ["no authentication result", { authentication: null }],
   ])("AC-6: %s gets no reply, and the owner is asked", async (_, changes) => {
@@ -261,6 +291,44 @@ describe("email-case-loop", () => {
     expect([replies(c), alerts(c).length, state(c)]).toEqual([[], 1, "needs_you"]);
     expect(alerts(c)[0]!.message.text).toContain(question);
     expect(await c.view()).toContain(question);
+  });
+
+  it("AC-6: a reply that is not accepted makes the case need you, with one alert", async () => {
+    const c = await sentCase();
+    c.mail.writer = written("reply", "Please have a person reply.");
+    const body = incoming(c, { from: COMPANY });
+    const fetched = c.mail.answer;
+    let calls = 0; // the fetch of their email, our reply (refused), then the alert
+    c.mail.answer = async () => (++calls === 2 ? Response.json({}, { status: 422 }) : fetched());
+    await postNotice(c, body);
+    expect(c.rows("emails")[1]).toMatchObject({ state: "failed" });
+    expect([replies(c).length, alerts(c).length, state(c)]).toEqual([1, 1, "needs_you"]);
+  });
+
+  it("AC-5: the same notice twice sends one reply", async () => {
+    const c = await sentCase();
+    c.mail.writer = written("reply", "Please have a person reply.");
+    const body = incoming(c, { from: COMPANY });
+    await postNotice(c, body);
+    await postNotice(c, body);
+    expect([c.mail.writerCalls.length, replies(c).length]).toEqual([1, 1]);
+  });
+
+  it.each([
+    ["person", "Not answered: a person replied."],
+    ["unsure", "Not answered: the case needs you."],
+  ])("AC-7: nothing is sent when a %s verdict lands while the AI writes", async (verdict, why) => {
+    const slow = held();
+    const c = await sentCase();
+    c.mail.writer = () => slow.response;
+    const first = receive(c, { from: COMPANY });
+    await vi.waitFor(() => expect(c.mail.writerCalls).toHaveLength(1));
+    c.mail.ai = judged(verdict);
+    await receive(c, { id: "in_2", from: COMPANY });
+    slow.release(await written("reply", "Please have a person reply.")());
+    await first;
+    expect([replies(c), alerts(c).length]).toEqual([[], 1]);
+    expect(c.rows("replies").find((r) => r.email_id === "in_1")!.outcome).toBe(why);
   });
 
   it.each<[string, () => Promise<Response>]>([

@@ -31,6 +31,9 @@ describe("email-case-loop", () => {
     "See https://example.com/other",
     "See shop.example.", // the end of a longer one
     "Write to doe@example.com.",
+    "Write to o'jo@example.com.",
+    "Write to _jo@example.com.",
+    "See https://example.com/t?id=9,x",
     "My card is 4111 1111 1111 1111.",
   ])("AC-8: blocks a reply with an unknown detail: %s", async (reply) => {
     expect(await unknown(reply)).toBeGreaterThan(0);
@@ -47,7 +50,7 @@ describe("email-case-loop", () => {
   it("AC-8: a detail from the company's own email may be repeated", async () => {
     const reply = written("reply", "My ticket is T-48213.");
     const c = await botCase(reply, { text: "Your ticket is T-48213." });
-    expect(c.rows("replies")[0]!.outcome).toMatch(/a reply was written/);
+    expect(replies(c)).toHaveLength(1);
   });
 
   it("AC-8: an email that fails the sender check is not a source", async () => {
@@ -57,6 +60,7 @@ describe("email-case-loop", () => {
     c.mail.writer = written("reply", "My reference is REF-9931.");
     await receive(c, { id: "in_2", from: COMPANY });
     expect(c.rows("replies")[1]!.outcome).toMatch(/detail/);
+    expect(replies(c)).toEqual([]);
     expect(c.mail.writerCalls[1]!.init.body).not.toContain("Use REF-9931.");
   });
 });

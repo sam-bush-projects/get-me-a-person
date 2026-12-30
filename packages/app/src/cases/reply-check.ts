@@ -1,10 +1,11 @@
 // An automatic reply may hold only details it was given. Numbers written as words are not caught.
 import { hasForbiddenNumber } from "./facts.js";
 
-const SPLIT = /[\s\p{Ps}\p{Pe}\p{Pi}\p{Pf}<>"'`|]+|,(?!\p{Nd})/u;
+// Quotes, commas, `_` and `-` can be part of an address, so none of them splits a word.
+const SPLIT = /[\s\p{Ps}\p{Pe}<>`|]+/u;
 const DETAIL = /\p{Nd}|@|:\/\/|\.\p{L}{2}/u;
 const NAME = /@|\.\p{L}{2}/u;
-const PUNCTUATION = /^(?!%)\p{P}$/u;
+const PUNCTUATION = /^(?![%_-])\p{P}$/u;
 
 // A loop, as a pattern anchored at the end alone would not be linear.
 function trim(word: string) {
