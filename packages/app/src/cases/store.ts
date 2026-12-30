@@ -361,15 +361,38 @@ export async function findSent(db: Db, providerId: string) {
   return row as { id: string; case_id: string } | null;
 }
 
+// For a notice whose id we never got: the last unclear send to that address is the one. Null if an
+// email already has the id, so a repeated notice never takes a second one.
+export async function findUnclear(db: Db, caseIds: string[], providerId: string, to: string[]) {
+  const query = `SELECT id, case_id FROM emails
+    WHERE state = 'uncertain' AND case_id IN (SELECT value FROM json_each(?))
+      AND lower(to_address) IN (SELECT lower(value) FROM json_each(?))
+      AND NOT EXISTS (SELECT 1 FROM emails WHERE provider_id = ?)
+    ORDER BY claimed_at DESC LIMIT 1`;
+  const values = [JSON.stringify(caseIds), JSON.stringify(to), providerId];
+  const row = await db
+    .prepare(query)
+    .bind(...values)
+    .first();
+  return row as { id: string; case_id: string } | null;
+}
+
 // True for only one caller: the one that tells the owner. The email changes last.
-export async function recordBounce(db: Db, caseId: string, emailId: string, reason: string) {
-  const sent = "EXISTS (SELECT 1 FROM emails WHERE id = ? AND state = 'sent')";
+export async function recordBounce(
+  db: Db,
+  caseId: string,
+  emailId: string,
+  providerId: string,
+  reason: string,
+) {
+  const open = "id = ? AND state IN ('sent', 'uncertain')";
+  const sent = `EXISTS (SELECT 1 FROM emails WHERE ${open})`;
   const [, , bounced] = await db.batch([
     needsOwner(db, caseId, "needs_you", { when: sent, id: emailId }),
     db.prepare(`${DROP_QUESTION} AND ${sent}`).bind(caseId, emailId),
     db
-      .prepare("UPDATE emails SET state = 'failed', reason = ? WHERE id = ? AND state = 'sent'")
-      .bind(reason, emailId),
+      .prepare(`UPDATE emails SET state = 'failed', reason = ?, provider_id = ? WHERE ${open}`)
+      .bind(reason, providerId, emailId),
   ]);
   return bounced!.meta.changes === 1;
 }

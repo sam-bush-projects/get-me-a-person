@@ -53,7 +53,7 @@ ANTHROPIC_API_KEY=... pnpm --filter app samples:replies  # prints its replies to
 - Go on after an answer only when `claimAnswer()` returns true. `answerHeld()` then takes the last bot email held behind the question, found by its stored `HELD` outcome: don't change that text.
 - A case gets at most `MAX_REPLIES_PER_CASE` automatic replies: `answerBot()` and `claimReply()` both check.
 - A second alert about one email needs its own idempotency key (`again` in `alertOwner()`): the question's id, the recovery's time, or `again` for the unchanging after-a-person alert.
-- A bounce makes a `sent` email `failed`. A notice that matches no `sent` email answers 503 while that case has one in `sending`.
+- A bounce makes a `sent` email `failed`. A notice that matches no `sent` email answers 503 while that case has one in `sending`. After an unclear send there is no Resend id: the notice then goes to the last `uncertain` email to the same address (`findUnclear()`).
 - `worker.ts` wraps `fetch`: Workers refuse it when called as a method of another object.
 - A textarea's value needs one line break after the opening tag and no other added space.
 - jose does not enforce an empty issuer or audience: keep the settings check in `isOwner()`.
