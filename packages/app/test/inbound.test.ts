@@ -19,6 +19,13 @@ const signedAt =
   (seconds: number): Forge =>
   (body, _, secret) => [body, signNotice(secret, body, Date.now() + seconds * 1000)];
 
+// The stored body of the one reply a new case gets.
+async function stored(changes: Record<string, unknown>) {
+  const c = await newCase();
+  await nothing(await receive(c, changes), 200);
+  return c.rows("replies")[0]!.body!;
+}
+
 afterEach(() => void vi.restoreAllMocks());
 
 describe("email-case-loop", () => {
@@ -28,7 +35,7 @@ describe("email-case-loop", () => {
     await nothing(await receive(c, { id: "in/1?x" }), 200);
 
     const { url, init } = c.mail.calls[0]!;
-    expect(url).toBe("https://api.resend.com/emails/receiving/in%2F1%3Fx");
+    expect(url).toBe("https://api.resend.com/emails/receiving/in%2F1%3Fx?html_format=cid");
     expect([init.method ?? "GET", init.signal instanceof AbortSignal]).toEqual(["GET", true]);
     const headers = new Headers(init.headers);
     expect(headers.get("Authorization")).toBe(`Bearer ${c.env.RESEND_API_KEY}`);
@@ -169,12 +176,56 @@ describe("email-case-loop", () => {
     expect(logs.flatMap((log) => log.mock.calls)).toEqual([]); // no email text in logs
   });
 
-  it("AC-4: an email with no plain text is kept, and says so", async () => {
-    const c = await newCase();
+  it("AC-4: an HTML-only email is kept as readable text", async () => {
+    const html = `<html><head><title>HEAD</title></head><body><!-- COMMENT -->
+      <style>.x { color: STYLE }</style><script>SCRIPT()</script>
+      <p>Fish &amp; chips &#8364;5 &#x41;&nbsp;B</p><p>Next</p>
+      <a href="https://example.com/help">Help page</a></body></html>`;
 
-    await nothing(await receive(c, { text: null, html: "<p>Hello</p>" }), 200);
+    const body = await stored({ text: null, html });
 
-    expect(c.rows("replies")).toMatchObject([{ body: "[This email has no plain text.]" }]);
+    expect(body).toMatch(/Fish & chips €5 A\sB/);
+    expect(body).toMatch(/B[^\n]*\n\s*Next/);
+    expect(body).toMatch(/Help page[^\n]*https:\/\/example\.com\/help/);
+    expect(body).not.toMatch(/HEAD|COMMENT|STYLE|SCRIPT|<p|<a /);
+  });
+
+  const noText = /^\[This email has no text\.\]$/;
+  it.each<[string, string | null, RegExp]>([
+    ["an unclosed head", "<head><title>Gone</title><body><p>Still here</p>", /^Still here$/],
+    ["table cells", "<table><tr><td>Price</td><td>Total</td></tr></table>", /^Price[ \t]+Total$/],
+    ["a bare <", "<p>1 < 2</p>", /^1 < 2$/],
+    ["bad entities", "<p>&bogus; &#99999999;</p>", /^&bogus; &#99999999;$/],
+    ["odd but closed blocks", "<!---><script>x</script x><style-x>Kept</style-x>", /^Kept$/],
+    ["invisible padding", "<p>&zwnj;&nbsp;&#8203;&shy;</p>", noText],
+    ["only an image", '<p><img src="https://example.com/a.png"></p>', noText],
+    ["no body at all", null, noText],
+  ])("AC-4: HTML with %s is stored right", async (_, html, expected) => {
+    expect(await stored({ text: null, html })).toMatch(expected);
+  });
+
+  it.each(["<a ", "<a href='https://example.com/'>", "<style", "<script>", "<!--", "<head>"])(
+    "AC-4: about 1 MB of unclosed %j is handled quickly",
+    async (piece) => {
+      const html = `<p>Hello</p>${piece.repeat(Math.ceil(1_000_000 / piece.length))}`;
+      const start = performance.now();
+
+      const body = await stored({ text: null, html });
+
+      expect(performance.now() - start).toBeLessThan(2000);
+      expect(body.slice(0, 5)).toBe("Hello");
+    },
+  );
+
+  it.each<[string, number, Record<string, unknown>]>([
+    ["plain text", 100_000, { text: "x".repeat(150_000) }],
+    ["a surrogate pair at the limit", 99_999, { text: `${"x".repeat(99_999)}😀 and more` }],
+    ["HTML only", 100_000, { text: null, html: `<p>${"x".repeat(150_000)}</p>` }],
+  ])("AC-4: a very long body (%s) is cut and says so", async (_, kept, changes) => {
+    const body = await stored(changes);
+
+    expect(body.startsWith("x".repeat(kept))).toBe(true);
+    expect(body.slice(kept)).toMatch(/^\n[^\n]*(cut|shortened|truncated)[^\n]*$/i);
   });
 
   it.each([
@@ -222,5 +273,22 @@ describe("email-case-loop", () => {
   it("AC-20: the deployed limit is 60 notices in 60 seconds", () => {
     const text = readFileSync(new URL("../wrangler.jsonc", import.meta.url), "utf8");
     expect(text).toMatch(/"name": "NOTICE_LIMIT",[^}]*"simple": { "limit": 60, "period": 60 }/);
+  });
+
+  it.each([
+    [0, null],
+    [1, "This email had 1 attachment. It is not stored."],
+    [2, "This email had 2 attachments. They are not stored."],
+  ])("AC-24: %i attachments are counted and said, never stored", async (count, line) => {
+    const c = await newCase();
+    const file = { id: "att_1", filename: "invoice-7.pdf", content_type: "application/pdf" };
+
+    await nothing(await receive(c, { attachments: Array(count).fill(file) }), 200);
+
+    expect(c.mail.calls).toHaveLength(1); // the email only, no file
+    expect(c.rows("replies")).toMatchObject([{ attachments: count }]);
+    expect(JSON.stringify(c.rows("replies"))).not.toMatch(/invoice-7|att_1/);
+    if (line) expect(await c.view()).toContain(line);
+    else expect(await c.view()).not.toMatch(/attachment/i);
   });
 });

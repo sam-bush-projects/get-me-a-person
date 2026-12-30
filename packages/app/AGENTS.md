@@ -16,7 +16,7 @@ pnpm --filter @ai-bootstrap/app test       # also run by pnpm check
 | `src/app.ts`         | `handle()`: the mail notice, else sign-in, origin, routes.                                   |
 | `src/routes/`        | `cases.ts`: the case pages and actions. `inbound.ts`: the mail notice.                       |
 | `src/cases/`         | `domain.ts`: states, address, first email. `facts.ts`: refused numbers. `store.ts`: all SQL. |
-| `src/email/`         | `resend.ts`: all calls to Resend. `webhook.ts`: notice signature.                            |
+| `src/email/`         | `resend.ts`: all calls to Resend. `webhook.ts`: notice signature. `text.ts`: HTML to text.   |
 | `src/auth/access.ts` | `isOwner()`, `isSameOrigin()`: the only sign-in rules.                                       |
 | `src/pages.ts`       | `html` (escapes every value), `page()` (headers) and the views.                              |
 | `src/db.ts`          | `Db`: the few D1 calls used.                                                                 |
@@ -26,7 +26,7 @@ pnpm --filter @ai-bootstrap/app test       # also run by pnpm check
 
 ## Specs
 
-- `docs/specs/email-case-loop.md` → `test/access.test.ts`, `test/worker.test.ts` (AC-1); `test/cases.test.ts` (AC-2, AC-3), `test/pages.test.ts` (AC-17), `test/inbound.test.ts` (AC-4, AC-5, AC-20)
+- `docs/specs/email-case-loop.md` → `test/access.test.ts`, `test/worker.test.ts` (AC-1); `test/cases.test.ts` (AC-2, AC-3), `test/pages.test.ts` (AC-17), `test/inbound.test.ts` (AC-4, AC-5, AC-20, AC-24)
 
 ## Gotchas
 
@@ -34,6 +34,7 @@ pnpm --filter @ai-bootstrap/app test       # also run by pnpm check
 - `POST /webhooks/resend` is the one route before sign-in. Its answers and logs hold no detail.
 - The notice limit is approximate and counted per Cloudflare location.
 - `emails` is outgoing mail, `replies` is incoming.
+- `htmlToText()` reads hostile input: keep every pattern linear. Attachments are only counted, never fetched.
 - Send only after `claimDraft()` returns true. Nothing retries a `failed`, `uncertain` or `sending` email.
 - `claimDraft()` also enforces the hourly limit (`MAX_APPROVALS_PER_HOUR`). False with the email still a draft means over it: 429.
 - Reasons stored and shown are fixed text plus a status code.

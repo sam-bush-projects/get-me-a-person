@@ -30,6 +30,7 @@ export interface Reply {
   from_address: string;
   subject: string;
   body: string;
+  attachments: number;
   received_at: string;
 }
 
@@ -112,11 +113,19 @@ export async function addReply(db: Db, caseIds: string[], r: Reply) {
   await db
     .prepare(
       `INSERT INTO replies
-        (case_id, email_id, from_address, subject, body, received_at)
-        SELECT value, ?, ?, ?, ?, ? FROM json_each(?) WHERE true
+        (case_id, email_id, from_address, subject, body, attachments, received_at)
+        SELECT value, ?, ?, ?, ?, ?, ? FROM json_each(?) WHERE true
         ON CONFLICT DO NOTHING`,
     )
-    .bind(r.email_id, r.from_address, r.subject, r.body, r.received_at, JSON.stringify(caseIds))
+    .bind(
+      r.email_id,
+      r.from_address,
+      r.subject,
+      r.body,
+      r.attachments,
+      r.received_at,
+      JSON.stringify(caseIds),
+    )
     .run();
 }
 

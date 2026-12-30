@@ -111,11 +111,19 @@ function emailView(caseId: string, email: Email) {
     </form>`;
 }
 
+function attachmentNote(count: number) {
+  if (!count) return "";
+  return count === 1
+    ? html`<p>This email had 1 attachment. It is not stored.</p>`
+    : html`<p>This email had ${count} attachments. They are not stored.</p>`;
+}
+
 function replyView(reply: Reply) {
   return html`<h2>From ${reply.from_address}</h2>
     <p>${reply.received_at}</p>
     <p>Subject: ${reply.subject}</p>
-    <p>${box(reply.body, html`readonly`)}</p>`;
+    <p>${box(reply.body, html`readonly`)}</p>
+    ${attachmentNote(reply.attachments)}`;
 }
 
 export function casePage(c: Case, email: Email, replies: Reply[]) {

@@ -1,4 +1,5 @@
 import type { Env } from "../app.js";
+import { replyBody } from "../cases/domain.js";
 import * as store from "../cases/store.js";
 import { fetchReceived } from "../email/resend.js";
 import { verifyNotice } from "../email/webhook.js";
@@ -44,6 +45,7 @@ export async function inbound(request: Request, env: Env, send: typeof fetch) {
   if (!caseIds.length) return answer(200);
   const email = await fetchReceived(send, env.RESEND_API_KEY, notice.id);
   if (!email) return answer(502);
-  await store.addReply(env.DB, caseIds, { ...email, email_id: notice.id });
+  const reply = { ...email, body: replyBody(email.body), email_id: notice.id };
+  await store.addReply(env.DB, caseIds, reply);
   return answer(200);
 }
