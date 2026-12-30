@@ -29,7 +29,7 @@ ANTHROPIC_API_KEY=... pnpm --filter app samples:replies  # prints its replies to
 
 ## Specs
 
-- `docs/specs/email-case-loop.md` → `test/access.test.ts`, `test/worker.test.ts` (AC-1, AC-7, AC-13, AC-14); `test/cases.test.ts` (AC-2, AC-3), `test/pages.test.ts` (AC-17), `test/inbound.test.ts` (AC-4, AC-5, AC-20, AC-24), `test/replies.test.ts` (AC-5, AC-6, AC-7, AC-9), `test/replies-limit.test.ts` (AC-12, AC-21), `test/reply-check.test.ts` (AC-8), `test/questions.test.ts` (AC-10, AC-23), `test/facts.test.ts` (AC-11), `test/replies.live.ts` (AC-22, live), `test/alerts.test.ts` (AC-25), `test/send-failures.test.ts` (AC-14), `test/recover.test.ts` (a stop: AC-5, AC-7, AC-10, AC-14, AC-25), `test/follow-ups.test.ts` (AC-7, AC-13, AC-21, AC-25, AC-26), `test/samples.live.ts` (AC-19, live), `test/take-over.test.ts` (AC-15)
+- `docs/specs/email-case-loop.md` → `test/access.test.ts`, `test/worker.test.ts` (AC-1, AC-7, AC-13, AC-14); `test/cases.test.ts` (AC-2, AC-3), `test/pages.test.ts` (AC-17), `test/inbound.test.ts` (AC-4, AC-5, AC-20, AC-24), `test/replies.test.ts` (AC-5, AC-6, AC-7, AC-9), `test/replies-limit.test.ts` (AC-12, AC-21), `test/reply-check.test.ts` (AC-8), `test/questions.test.ts` (AC-10, AC-23), `test/facts.test.ts` (AC-11), `test/replies.live.ts` (AC-22, live), `test/alerts.test.ts` (AC-25), `test/send-failures.test.ts` (AC-14), `test/recover.test.ts` (a stop: AC-5, AC-7, AC-10, AC-14, AC-25), `test/follow-ups.test.ts` (AC-7, AC-13, AC-21, AC-25, AC-26), `test/samples.live.ts` (AC-19, live), `test/take-over.test.ts` (AC-15), `test/close.test.ts` (AC-16)
 
 ## Gotchas
 
@@ -54,6 +54,8 @@ ANTHROPIC_API_KEY=... pnpm --filter app samples:replies  # prints its replies to
 - A case gets at most `MAX_REPLIES_PER_CASE` automatic replies: `answerBot()` and `claimReply()` both check.
 - A second alert about one email needs its own idempotency key (`again` in `alertOwner()`): the question's id, the recovery's time, or `again` for the unchanging after-a-person alert.
 - A bounce makes a `sent` email `failed`. A notice that matches no `sent` email answers 503 while that case has one in `sending`. After an unclear send there is no Resend id: the notice then goes to the last `uncertain` email to the same address (`findUnclear()`).
+- `closeCase()` deletes a case in one batch and keeps `closed_cases` and, for the limits, `closed_sends`. Both limits count the `sends` view.
+- A case can be closed during a slow call: null-check `getCase()` and `getEmail()` after one.
 - `worker.ts` wraps `fetch`: Workers refuse it when called as a method of another object.
 - A textarea's value needs one line break after the opening tag and no other added space.
 - jose does not enforce an empty issuer or audience: keep the settings check in `isOwner()`.

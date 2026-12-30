@@ -33,6 +33,7 @@ export async function followUpAll(env: Env, send: typeof fetch) {
 
 async function followUp(env: Env, send: typeof fetch, c: store.Case) {
   const first = await store.getEmail(env.DB, c.id);
+  if (!first) return;
   const replies = await store.listReplies(env.DB, c.id);
   const answers = await store.listAnswers(env.DB, c.id);
   const followUps = await store.listFollowUps(env.DB, c.id);

@@ -39,8 +39,10 @@ export async function handleReply(
   again?: string,
 ) {
   // Until the first email is approved, nobody has the case's address.
-  if ((await store.getEmail(env.DB, caseId)).state === "draft") return;
-  const c = (await store.getCase(env.DB, caseId))!;
+  const first = await store.getEmail(env.DB, caseId);
+  const c = await store.getCase(env.DB, caseId);
+  // No case: it was closed meanwhile.
+  if (!first || !c || first.state === "draft") return;
   const alert = (what: string, note: string, key = again) =>
     alertOwner(send, env, { c, reply, what, note, link: `${origin}/cases/${caseId}`, again: key });
   // Its text never changes, so every recovery uses one key.
@@ -137,6 +139,8 @@ async function answerBot(
   );
   const theirs = before.filter((r) => isFromCompany(r, c.support_address));
   const first = await store.getEmail(env.DB, c.id);
+  // Closed while the email was judged.
+  if (!first) return;
   const followUps = await store.listFollowUps(env.DB, c.id);
   const ours = [first, ...answers, ...followUps].filter(
     (e) => e.claimed_at && e.state !== "failed",
@@ -155,8 +159,10 @@ async function answerBot(
     answered,
     email: { from: reply.from_address, subject: reply.subject, body: reply.body },
   });
-  // The owner may have said meanwhile that a person wrote it.
-  if ((await store.getCase(env.DB, c.id))!.state === "person") return record(AFTER_PERSON);
+  // The case may be closed by now, or the owner may have said that a person wrote it.
+  const written = await store.getCase(env.DB, c.id);
+  if (!written) return;
+  if (written.state === "person") return record(AFTER_PERSON);
   if (action === "none") return record("No answer needed.");
   if (action === "failed") return askOwner(`Not answered. ${text}`);
   if (!isFromCompany(reply, c.support_address)) {
@@ -178,7 +184,8 @@ async function answerBot(
   };
   if (!(await store.claimReply(env.DB, c.id, { ...email, answers: reply.email_id }))) {
     // The case may have changed while the AI wrote. The owner already knows why.
-    const { state } = (await store.getCase(env.DB, c.id))!;
+    const state = (await store.getCase(env.DB, c.id))?.state;
+    if (!state) return;
     if (state === "person") return record(AFTER_PERSON);
     if (state === "needs_you") return record(HELD);
     const sent = (await store.listAnswers(env.DB, c.id)).length;

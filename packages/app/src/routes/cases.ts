@@ -66,10 +66,11 @@ async function approve(request: Request, env: Env, send: typeof fetch, c: store.
   if (!body) return refused("The email is empty.");
   if (hasForbiddenNumber(body)) return refused(NUMBER);
   const email = await store.getEmail(env.DB, c.id);
+  if (!email) return toCase(c.id);
   if (await store.claimDraft(env.DB, email.id, body)) {
     const { origin } = new URL(request.url);
     await deliver(env, send, origin, c, { ...email, body });
-  } else if ((await store.getEmail(env.DB, c.id)).state === "draft") {
+  } else if ((await store.getEmail(env.DB, c.id))?.state === "draft") {
     return refused(LIMIT, 429);
   }
   return toCase(c.id);
@@ -129,10 +130,21 @@ async function markPerson(request: Request, env: Env, c: store.Case) {
   return toCase(c.id);
 }
 
+// Deletes the case and keeps its outcome. A case that is already gone is not an error.
+async function close(request: Request, env: Env, id: string) {
+  if ((await readForm(request))("confirm") !== "yes") {
+    return refused("Tick the box to close the case. Nothing was deleted.");
+  }
+  if (!(await store.closeCase(env.DB, id)) && (await store.getCase(env.DB, id))) {
+    return refused("An email is being sent. Nothing was deleted. Try again later.", 409);
+  }
+  return new Response(null, { status: 303, headers: { Location: "/" } });
+}
+
 // Sends nothing. When it is not allowed, the case page shows why there is no button.
 async function wait(env: Env, c: store.Case) {
   const email = await store.getEmail(env.DB, c.id);
-  if (canGoOn(c.state, email)) await store.goOn(env.DB, c.id);
+  if (email && canGoOn(c.state, email)) await store.goOn(env.DB, c.id);
   return toCase(c.id);
 }
 
@@ -140,14 +152,18 @@ async function wait(env: Env, c: store.Case) {
 export async function caseRoutes(request: Request, env: Env, send: typeof fetch) {
   const { method } = request;
   const path = new URL(request.url).pathname;
-  if (method === "GET" && path === "/") return homePage(await store.listCases(env.DB));
+  if (method === "GET" && path === "/") {
+    return homePage(await store.listCases(env.DB), await store.listClosed(env.DB));
+  }
   if (method === "GET" && path === "/cases/new") return newCasePage();
   if (method === "POST" && path === "/cases") return create(request, env);
   const [, id, action] =
-    /^\/cases\/([^/]+)(\/approve|\/wait|\/answer|\/take-over|\/person)?$/.exec(path) ?? [];
+    /^\/cases\/([^/]+)(\/approve|\/wait|\/answer|\/take-over|\/person|\/close)?$/.exec(path) ?? [];
+  if (id && method === "POST" && action === "/close") return close(request, env, id);
   const found = id ? await store.getCase(env.DB, id) : null;
   if (found && method === "GET" && !action) {
     const email = await store.getEmail(env.DB, found.id);
+    if (!email) return page("Not found", html``, 404);
     const replies = await store.listReplies(env.DB, found.id);
     const answers = await store.listAnswers(env.DB, found.id);
     const open = (await store.listQuestions(env.DB, found.id)).find((q) => q.answer === null);

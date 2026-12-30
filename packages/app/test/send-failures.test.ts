@@ -165,6 +165,18 @@ describe("email-case-loop", () => {
     expect([c.rows("emails")[0]!.state, lost(c).length]).toEqual(["uncertain", 0]);
   });
 
+  it.each([0, 1])("AC-14: of two unclear sends to one address, case %i bounces", async (n) => {
+    const a = await newCase();
+    a.mail.answer = async () => new Response("{}", { status: 500 });
+    await a.approve();
+    const b = await newCase(a);
+    await b.approve();
+    const named = [a, b][n]!;
+    await failureNotice(named, "email.bounced", "re_lost");
+    const states = Object.fromEntries(a.rows("emails").map((e) => [e.case_id, e.state]));
+    expect(states).toEqual({ [a.id]: "uncertain", [b.id]: "uncertain", [named.id]: "failed" });
+  });
+
   it("AC-14: a notice that is forged, unknown or about an alert changes nothing", async () => {
     const c = await sentCase();
     const before = [c.rows("cases"), c.rows("emails")];

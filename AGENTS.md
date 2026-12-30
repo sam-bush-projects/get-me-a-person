@@ -6,7 +6,7 @@ Get me a person: an app that emails a company's support bot for you and alerts y
 
 ## Status
 
-- **Exists:** the harness and guardrails, copied from `ai-bootstrap` (status: `docs/specs/README.md`), and `packages/app`, not deployed. **Next:** the open slices of `docs/specs/email-case-loop.md`. The maintainer chose this over the brief's test by hand first (2026-12-27).
+- **Exists:** the harness and guardrails, copied from `ai-bootstrap` (status: `docs/specs/README.md`), and `packages/app`, not deployed. **Next:** the live checks of `docs/specs/email-case-loop.md`. The maintainer chose this over the brief's test by hand first (2026-12-27).
 
 ## Commands
 
