@@ -26,12 +26,13 @@ pnpm --filter @ai-bootstrap/app test       # also run by pnpm check
 
 ## Specs
 
-- `docs/specs/email-case-loop.md` → `test/access.test.ts`, `test/worker.test.ts` (AC-1); `test/cases.test.ts` (AC-2, AC-3), `test/pages.test.ts` (AC-17), `test/inbound.test.ts` (AC-4, AC-5)
+- `docs/specs/email-case-loop.md` → `test/access.test.ts`, `test/worker.test.ts` (AC-1); `test/cases.test.ts` (AC-2, AC-3), `test/pages.test.ts` (AC-17), `test/inbound.test.ts` (AC-4, AC-5, AC-20)
 
 ## Gotchas
 
 - New routes go in `src/routes/`, called from `handle()` after the sign-in and origin checks. GET changes nothing.
 - `POST /webhooks/resend` is the one route before sign-in. Its answers and logs hold no detail.
+- The notice limit is approximate and counted per Cloudflare location.
 - `emails` is outgoing mail, `replies` is incoming.
 - Send only after `claimDraft()` returns true. Nothing retries a `failed`, `uncertain` or `sending` email.
 - `claimDraft()` also enforces the hourly limit (`MAX_APPROVALS_PER_HOUR`). False with the email still a draft means over it: 429.

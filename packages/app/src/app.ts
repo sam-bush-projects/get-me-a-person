@@ -10,6 +10,7 @@ export interface Env extends OwnerSettings {
   RESEND_API_KEY: string;
   MAIL_DOMAIN: string;
   RESEND_WEBHOOK_SECRET: string;
+  NOTICE_LIMIT: { limit(options: { key: string }): Promise<{ success: boolean }> };
 }
 
 export async function handle(

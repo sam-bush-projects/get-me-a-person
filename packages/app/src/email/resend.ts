@@ -55,7 +55,7 @@ export async function sendEmail(
 // The notice has no body. Null on any failure or unusable answer, so the notice comes again.
 export async function fetchReceived(send: typeof fetch, apiKey: string, id: string) {
   try {
-    const url = `${API}/receiving/${encodeURIComponent(id)}?html_format=cid`;
+    const url = `${API}/receiving/${encodeURIComponent(id)}`;
     const signal = AbortSignal.timeout(10_000);
     const response = await send(url, { headers: auth(apiKey), signal });
     if (!response.ok) return null;

@@ -36,10 +36,3 @@ export const ASSISTANT_LINE = "I am an automated assistant writing for a custome
 export function withAssistantLine(body: string) {
   return `${ASSISTANT_LINE}\n\n${body}`;
 }
-
-export const MAX_REPLY_LENGTH = 100_000;
-
-export function replyBody(text: string) {
-  if (text.length <= MAX_REPLY_LENGTH) return text;
-  return `${text.slice(0, MAX_REPLY_LENGTH)}\n[The rest of this email was cut.]`;
-}

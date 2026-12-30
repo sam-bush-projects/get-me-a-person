@@ -1,13 +1,11 @@
+import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { incoming, newCase, postNotice, receive, signNotice } from "./helpers.js";
 
-type Case = Awaited<ReturnType<typeof newCase>>;
 type Signed = Record<string, string>;
 
 const nothing = async (response: Response, status: number) =>
   expect([response.status, await response.text()]).toEqual([status, ""]);
-const posts = (c: Case) => c.mail.calls.filter((call) => call.init.method === "POST");
-const bodies = (c: Case) => c.rows("replies").map((r) => r.body!);
 
 // What a wrong notice changes: the body sent, or its headers.
 type Forge = (body: string, good: Signed, secret: string) => [string, Signed];
@@ -30,7 +28,7 @@ describe("email-case-loop", () => {
     await nothing(await receive(c, { id: "in/1?x" }), 200);
 
     const { url, init } = c.mail.calls[0]!;
-    expect(url).toBe("https://api.resend.com/emails/receiving/in%2F1%3Fx?html_format=cid");
+    expect(url).toBe("https://api.resend.com/emails/receiving/in%2F1%3Fx");
     expect([init.method ?? "GET", init.signal instanceof AbortSignal]).toEqual(["GET", true]);
     const headers = new Headers(init.headers);
     expect(headers.get("Authorization")).toBe(`Bearer ${c.env.RESEND_API_KEY}`);
@@ -51,28 +49,20 @@ describe("email-case-loop", () => {
     expect(await c.view()).toContain("We are looking into it.");
   });
 
-  it.each([
-    ["to, in capitals", (a: string) => ({ to: [a.toUpperCase()] })],
-    ["cc", (a: string) => ({ to: ["x@example.com"], cc: [a] })],
-    ["bcc", (a: string) => ({ to: ["x@example.com"], bcc: [a] })],
-    ["received_for", (a: string) => ({ to: ["x@example.com"], received_for: [a] })],
-  ])("AC-4: the case address is found in %s", async (_, fields) => {
+  it.each<[string, number, (a: string, other: string) => object]>([
+    ["to, in capitals", 1, (a) => ({ to: [a.toUpperCase()] })],
+    ["cc", 1, (a) => ({ to: ["x@example.com"], cc: [a] })],
+    ["bcc", 1, (a) => ({ to: ["x@example.com"], bcc: [a] })],
+    ["received_for, with a name", 1, (a) => ({ to: [], received_for: [`"Help" <${a}>`] })],
+    ["to and cc, for two cases", 2, (a, other) => ({ to: [a], cc: [other] })],
+  ])("AC-4: the case address is found in %s", async (_, copies, fields) => {
     const c = await newCase();
+    const other = await newCase(c);
 
-    await nothing(await receive(c, fields(c.address)), 200);
+    await nothing(await receive(c, { ...fields(c.address, other.address) }), 200);
 
-    expect(c.rows("replies")).toMatchObject([{ case_id: c.id }]);
-  });
-
-  it("AC-4: an email naming two cases goes on both", async () => {
-    const first = await newCase();
-    const second = await newCase(first);
-
-    await nothing(await receive(first, { cc: [second.address] }), 200);
-
-    const ids = first.rows("replies").map((r) => r.case_id);
-    expect(ids.sort()).toEqual([first.id, second.id].sort());
-    for (const c of [first, second]) expect(await c.view()).toContain("We are looking into it.");
+    const ids = c.rows("replies").map((r) => r.case_id);
+    expect(ids.sort()).toEqual([c.id, other.id].slice(0, copies).sort());
   });
 
   it("AC-4: replies are shown oldest first, and an unreadable time becomes now", async () => {
@@ -184,18 +174,7 @@ describe("email-case-loop", () => {
 
     await nothing(await receive(c, { text: null, html: "<p>Hello</p>" }), 200);
 
-    expect(bodies(c)).toEqual(["[This email has no plain text.]"]);
-  });
-
-  it("AC-4: a very long body is cut and says so", async () => {
-    const c = await newCase();
-
-    await receive(c, { text: "x".repeat(150_000) });
-
-    const [body] = bodies(c);
-    expect(body!.startsWith("x".repeat(100_000))).toBe(true);
-    expect(body!.slice(100_000)).toMatch(/^\n.*(cut|shortened|truncated)/is);
-    expect(body!.length).toBeLessThan(100_200);
+    expect(c.rows("replies")).toMatchObject([{ body: "[This email has no plain text.]" }]);
   });
 
   it.each([
@@ -211,6 +190,37 @@ describe("email-case-loop", () => {
     expect(responses.map((r) => r.status)).toEqual([200, 200]);
     expect(c.rows("replies")).toHaveLength(1);
     expect((await c.view()).split("We are looking into it.")).toHaveLength(2);
-    expect(posts(c)).toHaveLength(1); // only the approved first email
+    expect(c.mail.calls.filter((call) => call.init.method === "POST")).toHaveLength(1); // only the approved first email
+  });
+
+  it.each([
+    ["one IPv4 address", ["192.0.2.1"], "192.0.2.1", "192.0.2.2"],
+    [
+      "one IPv6 /64",
+      ["2001:db8:1:2::1", "2001:db8:1:2:aaaa::2"],
+      "2001:0DB8:0001:0002:ffff:ffff:ffff:ffff",
+      "2001:db8:1:3::1",
+    ],
+    ["a /64 written with ::", ["2001:db8::1"], "2001:db8:0:0:5::", "2001:db8:0:1::1"],
+    ["no address header", [null], null, "192.0.2.2"],
+  ])("AC-20: the 61st notice from %s gets 429", async (_, from, last, other) => {
+    const c = await newCase();
+    for (let i = 0; i < 60; i++) {
+      const response = await postNotice(c, "{}", undefined, from[i % from.length]!);
+      expect(response.status).toBe(200);
+    }
+    const body = incoming(c);
+    const calls = c.env.DB.calls;
+
+    await nothing(await postNotice(c, body, undefined, last), 429);
+    expect([c.env.DB.calls, c.mail.calls.length]).toEqual([calls, 0]);
+
+    await nothing(await postNotice(c, body, undefined, other), 200);
+    expect(c.rows("replies")).toHaveLength(1);
+  });
+
+  it("AC-20: the deployed limit is 60 notices in 60 seconds", () => {
+    const text = readFileSync(new URL("../wrangler.jsonc", import.meta.url), "utf8");
+    expect(text).toMatch(/"name": "NOTICE_LIMIT",[^}]*"simple": { "limit": 60, "period": 60 }/);
   });
 });

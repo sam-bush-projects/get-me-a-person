@@ -84,8 +84,8 @@ A company's support email is answered by a bot, and getting past it takes many r
 | 1   | AC-1                       | Walking skeleton: the signed-in owner sees their empty case list from the database; everyone else gets 403. | 390             |
 | 2   | AC-17                      | The owner creates a case and sees it, with its draft first email, as plain text. Nothing can be sent yet.   | 390             |
 | 3   | AC-2, AC-3                 | The owner approves the first email, and it is sent once.                                                    | 390             |
-| 4   | AC-4, AC-5                 | Company replies arrive on the right case page, once, and show safely.                                       | 390             |
-| 5   | AC-20, AC-24               | Replies as companies really send them: only HTML, or with attachments. Floods of notices are refused.       | 250             |
+| 4   | AC-4, AC-5, AC-20          | Company replies arrive on the right case page, once, and show safely.                                       | 390             |
+| 5   | AC-24                      | Replies as companies really send them: only HTML, very long, or with attachments.                           | 200             |
 | 6   | AC-7, AC-9, AC-19, AC-25   | The bot-or-person check: alert on a person, stop safely when the AI fails. A bot is only labelled.          | 300             |
 | 7   | AC-6, AC-8, AC-21, AC-22   | Answer a bot, using only the owner's facts.                                                                 | 250             |
 | 8   | AC-10, AC-11, AC-12, AC-23 | Questions to the owner when the facts run out, and the reply limit.                                         | 300             |
@@ -150,7 +150,7 @@ Slice 7 is the first to send automatic replies, so it extends the AC-5 and AC-7 
 - 2026-12-30: slice 2 came to about 680 lines, so it was split in two: create a case, then approve and send. Later slices moved up by one. AC-17 moved to slice 2, where facts are first shown; slice 4 extends it to incoming emails. The project's coordinator chose this, not the maintainer. No criterion changed.
 - 2026-12-30: clarified under Behaviour, from this spec's last review and slice 1's: the `Origin` check, and refusing card and Social Security numbers in the new case form and the edited email. The building agents added these; the maintainer sees them in slice 2's PR.
 - 2026-12-30: slice 3's review led to a limit of 10 approved emails an hour, so a script or a stolen sign-in can't send more. The maintainer was told the number and has not confirmed it.
-- 2026-12-30: slice 4 came to 665 lines, so it was split in two: replies arrive (AC-4, AC-5), then HTML-only emails, attachments and the notice limit (AC-20, AC-24). Later slices moved up by one. A building agent chose this, not the maintainer. No criterion changed.
+- 2026-12-30: slice 4 came to 665 lines, so it was split in two: replies arrive (AC-4, AC-5, AC-20), then HTML-only and very long emails and attachments (AC-24). Later slices moved up by one. A building agent chose this, not the maintainer. No criterion changed.
 
 ## Dependencies
 

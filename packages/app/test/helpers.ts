@@ -48,6 +48,16 @@ export function fakeD1() {
   return db as unknown as typeof db & Db;
 }
 
+// Cloudflare's rate limit binding: counts per key and never resets.
+function fakeLimiter() {
+  const counts = new Map<string, number>();
+  const limit = async ({ key }: { key: string }) => {
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+    return { success: counts.get(key)! <= 60 };
+  };
+  return { limit };
+}
+
 export function testEnv(overrides: Partial<Omit<Env, "DB">> = {}) {
   return {
     DB: fakeD1(),
@@ -57,6 +67,7 @@ export function testEnv(overrides: Partial<Omit<Env, "DB">> = {}) {
     RESEND_API_KEY: "test-resend-key", // credential-scan: allow
     MAIL_DOMAIN: "mail.example.com",
     RESEND_WEBHOOK_SECRET: `whsec_${randomBytes(24).toString("base64")}`,
+    NOTICE_LIMIT: fakeLimiter(),
     ...overrides,
   } satisfies Env;
 }
@@ -151,8 +162,10 @@ export function postNotice(
   app: App,
   body: string,
   headers: Record<string, string> = signNotice(app.env.RESEND_WEBHOOK_SECRET, body),
+  ip: string | null = "192.0.2.1",
 ) {
-  const request = new Request(`${SITE}/webhooks/resend`, { method: "POST", headers, body });
+  const all = { ...headers, ...(ip && { "CF-Connecting-IP": ip }) };
+  const request = new Request(`${SITE}/webhooks/resend`, { method: "POST", headers: all, body });
   return handle(request, app.env, { keys, fetch: app.mail.fetch });
 }
 

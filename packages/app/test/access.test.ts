@@ -96,19 +96,13 @@ describe("email-case-loop", () => {
     expect([env.DB.calls, mail.calls.length]).toEqual([0, 0]);
   });
 
-  it("AC-1: a mail notice needs no sign-in, only its signature", async () => {
-    const env = testEnv();
-    const post = { path: "/webhooks/resend", method: "POST" };
-    expect((await send(env, undefined, post)).status).toBe(400);
-    expect(env.DB.calls).toBe(0);
-  });
-
   it.each([
-    ["GET", "/webhooks/resend"],
-    ["POST", "/webhooks/resend/"],
-  ])("AC-1: %s %s without a sign-in still gets 403", async (method, path) => {
+    ["POST", "/webhooks/resend", 400], // only its signature is checked
+    ["GET", "/webhooks/resend", 403],
+    ["POST", "/webhooks/resend/", 403],
+  ])("AC-1: %s %s without a sign-in or signature gets %i", async (method, path, status) => {
     const env = testEnv();
-    expect((await send(env, undefined, { path, method, origin: SITE })).status).toBe(403);
+    expect((await send(env, undefined, { path, method, origin: SITE })).status).toBe(status);
     expect(env.DB.calls).toBe(0);
   });
 
