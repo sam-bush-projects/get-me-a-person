@@ -176,6 +176,12 @@ Built together, then split at the cap (816 lines). Slice 12 is bounces (AC-14), 
   3. (14) Alerts owed for 10 minutes, on a case that is `needs_you`, `stuck` or `person`: what by state ("This case needs you.", "No person has answered.", "A person replied."), note "An earlier alert about this may not have reached you. The case page shows what happened.", key `alert-owed-<case id>-<alert_due>`. Tried each hour until accepted.
 - (13) `runEach(items, work)`: one error doesn't stop the next; the first is thrown at the end. `followUpAll()` uses it too. `scheduled()` runs `recoverAll()`, then `followUpAll()` even if the first threw.
 - (13) A second alert about one reply uses its own key: `questionId` in `alertOwner()` becomes `again` (the question's id, or the recovery's time).
+- (14) From slice 13's review:
+  - `recordSend()` with a result other than `sent` also drops the case's open question, only while the email is `sending`, as `recordBounce()` does. Else answering the old question sets the case `waiting`, past the new problem.
+  - An older email, handled late, never replaces the open question about a newer one (`received_at`), whatever its verdict. An older `bot` email is then held (`HELD`) with no writer and no alert; an older `unsure` or `failed` one still alerts the owner, and the question about the newer one stays open. The rule is in the SQL of `store.ts`: the question is dropped only if it is not about a newer email, and one is inserted only if none is open.
+  - The recovery's alert about an email after a person replied uses one key for all its tries, `alert-<case id>-<email_id>-again`: with a new key each hour, an unclear answer from Resend gives duplicates. Its text and link are the same each time.
+  - `scheduled()` uses `runEach()` for its two parts, so when both throw, the first error shows.
+  - Tests: `test/recover.test.ts`, AC-10 (a refused send drops the question, so the old answer form is gone and answering is refused; a recovered older email, `bot` and `unsure`, leaves the newer one's question open, and its answer goes to the newer one) and AC-7 (two unclear tries, one key). `test/worker.test.ts`, AC-14 (both parts throw: the recovery's error).
 - `NO_REPLY` also covers `mailer-daemon` and `postmaster`. `SILENT` says "no person answered 2 follow-ups", and the stuck alert "No person has answered.": the company may have sent receipts.
 - (13) No criterion covers a stop. Its tests are `test/recover.test.ts`, named after the criterion each one keeps true. A stop is made by throwing from the fake fetch or database, or by setting the row as the stop leaves it; the clock is moved with fake timers. AC-14: an email left in `sending` (first, answer, follow-up) is `uncertain`, one alert, no email to the company; under 10 minutes nothing happens; the daily-limit follow-up. AC-5: an unjudged reply is judged and answered once, also with two runs at once. AC-10: a stop after the owner's answer, with and without a held email. AC-7: a second email after a person. AC-25: a stop before the alert, for `needs_you`, `stuck` and `person`; a refused alert is tried again and then not again; nothing after "Go on waiting". One case that throws doesn't stop the next.
 - `test/send-failures.test.ts`, AC-14: each notice type; first email, answer and follow-up; twice; a bad signature; an unknown id; an alert's own bounce; before the send is recorded; `person` stays; no follow-up after it; no notice text on the page or in the alert.
@@ -200,23 +206,21 @@ Built together, then split at the cap (816 lines). Slice 12 is bounces (AC-14), 
 | 10  | merged      | claude/project-thread-17n9mv | 27  |
 | 11  | merged      | claude/project-thread-8mhlqd | 30  |
 | 12  | merged      | claude/project-thread-zhrhbs | 31  |
-| 13  | in review   | claude/project-thread-y85gci |     |
-| 14  | not started |                              |     |
+| 13  | merged      | claude/project-thread-y85gci | 32  |
+| 14  | in review   | claude/project-thread-p1oe7i |     |
 | 15  | not started |                              |     |
 
 ## Next session
 
-Start line: `Build slice 14 of docs/specs/email-case-loop.md`, in a new session from latest main.
+Start line: `Build slice 15 of docs/specs/email-case-loop.md`, in a new session from latest main.
 
-Now: branch claude/project-thread-y85gci, uncommitted none, last `pnpm check` passed, next action merge slice 13's PR, then build slice 14. Open: the maintainer has not confirmed the sender check (spec, Behaviour), the "Go on waiting" button (also after a first email that bounced), or the details of slices 10 to 14, such as skipping `mailer-daemon` and `postmaster` (spec, Decisions). A missed bounce (below) is not settled. None blocks slice 14; get the answers before the first real case (slice 15).
-
-Slice 14 is planned above and already written with its tests: the patch is `specs/wip/slice-14-alerts/slice-14.patch` in the project's shared files, made against slice 13. It is not refactored or reviewed. Without it, build from the plan. Until slice 14, an alert is lost if the app stops between recording a bounce, a reply or a stuck case and alerting.
+Now: branch claude/project-thread-p1oe7i, uncommitted none, last `pnpm check` passed, next action merge slice 14's PR, then plan and build slice 15. Open: the maintainer has not confirmed the sender check (spec, Behaviour), the "Go on waiting" button (also after a first email that bounced), or the details of slices 10 to 14, such as skipping `mailer-daemon` and `postmaster` (spec, Decisions). A missed bounce (below) is not settled. Get the answers before the first real case (slice 15).
 
 Not settled, before the first real case: a bounce is missed when the send result was unclear (`uncertain`), because the app has no Resend id for that email. If the owner then presses "Go on waiting", a follow-up can go to the same dead address. An email that slice 13 settles as `uncertain` is one of these too.
 
 Slice 15 has only a one-line plan. Plan it in detail first, and review it as the main session.
 
-Known and left: a held email that wasn't picked keeps "Not answered: the case needs you."; the 6-reply limit also counts replies whose send failed, so its text can overstate; `Reply-To` is ignored.
+Known and left: a held email that wasn't picked keeps "Not answered: the case needs you."; the 6-reply limit also counts replies whose send failed, so its text can overstate; `Reply-To` is ignored; an older `unsure` email handled late alerts the owner with the fixed question, but the page keeps the newer email's question open, so only that one can be answered there; if only the alert with a later email's text keeps being refused on a `person` case, the general one is sent about every second hour, and an unclear answer can give both; an accepted alert clears an earlier refused one on the same case; the alert headlines are written in both `recover.ts` and the file that first sends them.
 
 D1's free plan allows 50 queries per run, and the hourly run makes 4 per waiting case, more for one that is due: past about 10 waiting cases, load them in fewer queries. The recovery adds 3, and more for each thing it finds. Check before slice 15's deploy.
 

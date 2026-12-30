@@ -23,6 +23,7 @@ export interface Case extends CaseSummary {
   facts: string;
   address: string;
   alert_failed: number;
+  alert_due: string | null;
   waiting_since: string | null;
   // Our origin, for links in alerts that no request leads to.
   site: string;
@@ -67,15 +68,53 @@ export interface Question {
 
 // An open question ends when anything else needs the owner, so an answer never hides that.
 const DROP_QUESTION = "DELETE FROM questions WHERE case_id = ? AND answer IS NULL";
-// The case needs the owner. `person` stays.
-const NEEDS_OWNER = "UPDATE cases SET state = 'needs_you' WHERE id = ? AND state != 'person'";
-
-const insertQuestion = (db: Db, caseId: string, emailId: string, question: string) =>
+// An email handled late leaves the question about a newer one.
+const dropQuestion = (db: Db, caseId: string, emailId: string) =>
   db
     .prepare(
-      "INSERT INTO questions (id, case_id, email_id, question, created_at) VALUES (?, ?, ?, ?, ?)",
+      `${DROP_QUESTION} AND NOT EXISTS (SELECT 1 FROM replies asked, replies mine
+        WHERE asked.case_id = questions.case_id AND asked.email_id = questions.email_id
+        AND mine.case_id = questions.case_id AND mine.email_id = ?
+        AND asked.received_at > mine.received_at)`,
     )
-    .bind(crypto.randomUUID(), caseId, emailId, question, new Date().toISOString());
+    .bind(caseId, emailId);
+
+// The same rule, to tell before the AI writes. Keep the two alike.
+export function asksAboutNewer(questions: Question[], replies: Reply[], mine: NewReply) {
+  const open = questions.find((q) => q.answer === null);
+  const asked = replies.find((r) => r.email_id === open?.email_id);
+  return asked !== undefined && asked.received_at > mine.received_at;
+}
+
+// The owner is needed, so an alert is owed from now. `person` keeps its state.
+const NEEDS_OWNER = `UPDATE cases SET alert_due = ?,
+  state = CASE state WHEN 'person' THEN state ELSE ? END WHERE id = ?`;
+// `only` narrows it: a condition with one parameter, and that parameter.
+const needsOwner = (
+  db: Db,
+  caseId: string,
+  state: CaseState = "needs_you",
+  only?: { when: string; id: string },
+) =>
+  db
+    .prepare(only ? `${NEEDS_OWNER} AND ${only.when}` : NEEDS_OWNER)
+    .bind(new Date().toISOString(), state, caseId, ...(only ? [only.id] : []));
+
+// Only if none is open: run it after `dropQuestion()`.
+const insertQuestion = (
+  db: Db,
+  caseId: string,
+  emailId: string,
+  question: string,
+  id: string = crypto.randomUUID(),
+) =>
+  db
+    .prepare(
+      `INSERT INTO questions (id, case_id, email_id, question, created_at)
+        SELECT ?, ?, ?, ?, ?
+        WHERE NOT EXISTS (SELECT 1 FROM questions WHERE case_id = ? AND answer IS NULL)`,
+    )
+    .bind(id, caseId, emailId, question, new Date().toISOString(), caseId);
 
 // What started before this and is unfinished was stopped.
 const halfwayAgo = () => new Date(Date.now() - HALFWAY).toISOString();
@@ -88,7 +127,7 @@ export async function listCases(db: Db) {
 
 export async function createCase(
   db: Db,
-  c: Omit<Case, "state" | "alert_failed" | "waiting_since">,
+  c: Omit<Case, "state" | "alert_failed" | "alert_due" | "waiting_since">,
   email: Pick<Email, "id" | "subject" | "body">,
 ) {
   const now = new Date().toISOString();
@@ -238,17 +277,19 @@ export async function recordSend(db: Db, caseId: string, emailId: string, result
       ? db
           .prepare(`UPDATE cases SET state = ? WHERE id = ? AND state = 'draft' AND ${sending}`)
           .bind(state.case, caseId, emailId)
-      : db.prepare(`${NEEDS_OWNER} AND ${sending}`).bind(caseId, emailId);
-  const [, recorded] = await db.batch([
-    update,
-    db
-      .prepare(
-        `UPDATE emails SET state = ?, reason = ?, provider_id = ?
-          WHERE id = ? AND state = 'sending'`,
-      )
-      .bind(state.email, reason, providerId, emailId),
-  ]);
-  return recorded!.meta.changes === 1;
+      : needsOwner(db, caseId, state.case, { when: sending, id: emailId });
+  const drop =
+    result.state === "sent"
+      ? []
+      : [db.prepare(`${DROP_QUESTION} AND ${sending}`).bind(caseId, emailId)];
+  const record = db
+    .prepare(
+      `UPDATE emails SET state = ?, reason = ?, provider_id = ?
+        WHERE id = ? AND state = 'sending'`,
+    )
+    .bind(state.email, reason, providerId, emailId);
+  const results = await db.batch([update, ...drop, record]);
+  return results.at(-1)!.meta.changes === 1;
 }
 
 export async function hasSending(db: Db, caseIds: string[]) {
@@ -267,7 +308,7 @@ export async function findSent(db: Db, providerId: string) {
 export async function recordBounce(db: Db, caseId: string, emailId: string, reason: string) {
   const sent = "EXISTS (SELECT 1 FROM emails WHERE id = ? AND state = 'sent')";
   const [, , bounced] = await db.batch([
-    db.prepare(`${NEEDS_OWNER} AND ${sent}`).bind(caseId, emailId),
+    needsOwner(db, caseId, "needs_you", { when: sent, id: emailId }),
     db.prepare(`${DROP_QUESTION} AND ${sent}`).bind(caseId, emailId),
     db
       .prepare("UPDATE emails SET state = 'failed', reason = ? WHERE id = ? AND state = 'sent'")
@@ -298,6 +339,17 @@ export async function claimUnfinished(db: Db) {
   return claimed.sort((a, b) => a.received_at.localeCompare(b.received_at));
 }
 
+// Alerts owed for a while. One statement, so two runs at once send one.
+export async function claimOwedAlerts(db: Db) {
+  const query = `UPDATE cases SET alert_tried = ?
+    WHERE alert_due < ? AND state IN ('needs_you', 'stuck', 'person')
+      AND coalesce(alert_tried, '') < ?
+    RETURNING *`;
+  const before = halfwayAgo();
+  const { results } = await db.prepare(query).bind(new Date().toISOString(), before, before).all();
+  return results as Case[];
+}
+
 export async function listWaiting(db: Db) {
   const { results } = await db.prepare("SELECT * FROM cases WHERE state = 'waiting'").all();
   return results as Case[];
@@ -305,20 +357,22 @@ export async function listWaiting(db: Db) {
 
 // True for only one caller: the one that tells the owner.
 export async function markStuck(db: Db, caseId: string) {
-  const query = "UPDATE cases SET state = 'stuck' WHERE id = ? AND state = 'waiting'";
-  const { meta } = await db.prepare(query).bind(caseId).run();
+  const query =
+    "UPDATE cases SET state = 'stuck', alert_due = ? WHERE id = ? AND state = 'waiting'";
+  const { meta } = await db.prepare(query).bind(new Date().toISOString(), caseId).run();
   return meta.changes === 1;
 }
 
 // The company broke its silence.
 export async function resume(db: Db, caseId: string) {
-  const query = "UPDATE cases SET state = 'waiting' WHERE id = ? AND state = 'stuck'";
+  const query = `UPDATE cases SET state = 'waiting', alert_due = NULL
+    WHERE id = ? AND state = 'stuck'`;
   await db.prepare(query).bind(caseId).run();
 }
 
 // Never out of `person`. An open question goes with it.
 export async function goOn(db: Db, caseId: string) {
-  const query = `UPDATE cases SET state = 'waiting', waiting_since = ?
+  const query = `UPDATE cases SET state = 'waiting', alert_due = NULL, waiting_since = ?
     WHERE id = ? AND state IN ('needs_you', 'stuck')`;
   await db.batch([
     db.prepare(query).bind(new Date().toISOString(), caseId),
@@ -326,15 +380,20 @@ export async function goOn(db: Db, caseId: string) {
   ]);
 }
 
-// Replaces the case's open question, about a `bot` email.
+// Replaces the case's open question, about a `bot` email. False, and nothing changes: the open
+// one is about a newer email.
 export async function askQuestion(db: Db, caseId: string, emailId: string, question: string) {
-  const asked = "UPDATE replies SET outcome = 'Asked you.' WHERE case_id = ? AND email_id = ?";
-  await db.batch([
-    db.prepare(DROP_QUESTION).bind(caseId),
-    insertQuestion(db, caseId, emailId, question),
-    db.prepare(NEEDS_OWNER).bind(caseId),
-    db.prepare(asked).bind(caseId, emailId),
+  const id = crypto.randomUUID();
+  const inserted = "EXISTS (SELECT 1 FROM questions WHERE id = ?)";
+  const asked = `UPDATE replies SET outcome = 'Asked you.'
+    WHERE case_id = ? AND email_id = ? AND ${inserted}`;
+  const [, insert] = await db.batch([
+    dropQuestion(db, caseId, emailId),
+    insertQuestion(db, caseId, emailId, question, id),
+    needsOwner(db, caseId, "needs_you", { when: inserted, id }),
+    db.prepare(asked).bind(caseId, emailId, id),
   ]);
+  return insert!.meta.changes === 1;
 }
 
 export async function listQuestions(db: Db, caseId: string) {
@@ -351,7 +410,7 @@ export async function claimAnswer(db: Db, caseId: string, questionId: string, an
     db
       .prepare(
         `UPDATE cases SET facts = ltrim(facts || char(10) || ?, char(10)), state = 'waiting',
-          waiting_since = ?
+          alert_due = NULL, waiting_since = ?
           WHERE id = ? AND state = 'needs_you' AND EXISTS (SELECT 1 ${open})`,
       )
       .bind(answer, new Date().toISOString(), caseId, questionId, caseId),
@@ -371,10 +430,18 @@ export async function claimAnswer(db: Db, caseId: string, questionId: string, an
   return claimed!.meta.changes === 1;
 }
 
-// `replyId` is null for an alert about a send.
-export async function recordAlert(db: Db, caseId: string, replyId: string | null, sent: boolean) {
-  const flag = "UPDATE cases SET alert_failed = ? WHERE id = ?";
-  const statements = [db.prepare(flag).bind(sent ? 0 : 1, caseId)];
+// `replyId` is null for an alert about a send. An accepted one pays what was owed when it
+// `started`, not what became owed since.
+export async function recordAlert(
+  db: Db,
+  caseId: string,
+  replyId: string | null,
+  sent: boolean,
+  started: string,
+) {
+  const owed = sent ? "CASE WHEN alert_due > ? THEN alert_due END" : "coalesce(alert_due, ?)";
+  const flag = `UPDATE cases SET alert_failed = ?, alert_due = ${owed} WHERE id = ?`;
+  const statements = [db.prepare(flag).bind(sent ? 0 : 1, started, caseId)];
   if (replyId && sent) {
     const query = "UPDATE replies SET alerted_at = ? WHERE case_id = ? AND email_id = ?";
     statements.push(db.prepare(query).bind(new Date().toISOString(), caseId, replyId));
@@ -430,8 +497,7 @@ export async function recordVerdict(
     WHERE case_id = ? AND email_id = ?`;
   const statements = [db.prepare(query).bind(verdict, note, outcome ?? null, caseId, emailId)];
   if (state) {
-    const query = "UPDATE cases SET state = ? WHERE id = ? AND state != 'person'";
-    statements.push(db.prepare(query).bind(state, caseId), db.prepare(DROP_QUESTION).bind(caseId));
+    statements.push(needsOwner(db, caseId, state), dropQuestion(db, caseId, emailId));
   }
   if (verdict === "unsure" && !outcome) {
     statements.push(insertQuestion(db, caseId, emailId, UNSURE_QUESTION));
@@ -452,18 +518,18 @@ export async function takeUp(db: Db, caseId: string, askedId: string, heldId: st
   ]);
 }
 
-// What became of a `bot` email, and with `needsOwner` also the case: never over `person`.
+// What became of a `bot` email, and with `ownerNeeded` also the case.
 export async function recordOutcome(
   db: Db,
   caseId: string,
   emailId: string,
   outcome: string,
-  needsOwner = false,
+  ownerNeeded = false,
 ) {
   const query = "UPDATE replies SET outcome = ? WHERE case_id = ? AND email_id = ?";
   const statements = [db.prepare(query).bind(outcome, caseId, emailId)];
-  if (needsOwner) {
-    statements.push(db.prepare(NEEDS_OWNER).bind(caseId), db.prepare(DROP_QUESTION).bind(caseId));
+  if (ownerNeeded) {
+    statements.push(needsOwner(db, caseId), dropQuestion(db, caseId, emailId));
   }
   await db.batch(statements);
 }

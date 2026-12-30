@@ -1,9 +1,10 @@
 // What a stop left halfway. No criterion covers a stop: each test is named after the one it keeps true.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { followUpAll } from "../src/cases/follow-up.js";
 import { recoverAll } from "../src/cases/recover.js";
 import { aboutToSend, alerts, answer, botCase, COMPANY, judged, later } from "./helpers.js";
-import { newCase, outbox, receive, RECORD_SEND, replies, sentCase } from "./helpers.js";
-import { stopAt, written } from "./helpers.js";
+import { newCase, outbox, receive, RECORD_SEND, replies, sentCase, SITE } from "./helpers.js";
+import { questionId, stopAt, written } from "./helpers.js";
 
 type App = Awaited<ReturnType<typeof newCase>>;
 
@@ -141,6 +142,156 @@ describe("email-case-loop", () => {
     await recovers(c);
     expect([state(c), alerts(c).length]).toEqual(["needs_you", 1]);
     expect(await answer(c, "It is a bot.")).toMatchObject({ status: 303 });
+  });
+
+  it.each([
+    ["needs_you", "This case needs you.", "unsure"],
+    ["person", "A person replied.", "person"],
+    ["stuck", "No person has answered.", ""],
+  ])("AC-25: a stop before the alert, case %s", async (expected, what, verdict) => {
+    const c = await sentCase(judged(verdict));
+    if (verdict) {
+      await stopped(stopAlerts(c), () => receive(c));
+    } else {
+      for (const days of [1, 3]) {
+        later(days * 24 * 60);
+        await followUpAll(c.env, c.mail.fetch);
+      }
+      later(3 * 24 * 60);
+      await stopped(stopAlerts(c), () => followUpAll(c.env, c.mail.fetch));
+    }
+    const due = new Date().toISOString();
+    c.mail.answer = accept;
+    await recovers(c);
+    later(60);
+    await run(c);
+    expect(state(c)).toBe(expected);
+    expect(alerts(c).map((a) => a.key)).toEqual([`alert-owed-${c.id}-${due}`]);
+    const { subject, text } = alerts(c)[0]!.message;
+    expect(subject).toContain(what);
+    expect(text).toContain(
+      "An earlier alert about this may not have reached you. The case page shows what happened.",
+    );
+    expect(text).toContain(`${SITE}/cases/${c.id}`);
+  });
+
+  it("AC-25: a refused alert is tried again until accepted, then no more", async () => {
+    const c = await newCase();
+    c.mail.answer = async () => Response.json({}, { status: 422 });
+    await c.approve();
+    later(11);
+    await run(c);
+    c.mail.answer = accept;
+    for (let i = 0; i < 3; i++) {
+      later(60);
+      await run(c);
+    }
+    const keys = alerts(c).map((a) => a.key);
+    expect(keys).toHaveLength(3);
+    expect(keys[2]).toBe(keys[1]);
+    expect(keys[1]).toContain(`alert-owed-${c.id}-`);
+  });
+
+  it("AC-25: no alert is owed after Go on waiting", async () => {
+    const c = await newCase();
+    c.mail.answer = async () => Response.json({}, { status: 500 });
+    await c.approve();
+    await c.post(`${c.path}/wait`, {});
+    later(60);
+    await run(c);
+    expect(c.rows("cases")[0]).toMatchObject({ state: "waiting", alert_due: null });
+    expect(alerts(c)).toHaveLength(1);
+  });
+
+  it("AC-25: a problem that comes up while an alert is sent keeps its own", async () => {
+    const c = await newCase();
+    c.mail.answer = async () => {
+      c.mail.answer = async () => {
+        later(1);
+        const now = new Date().toISOString();
+        c.env.DB.sql.prepare("UPDATE cases SET alert_due = ?").run(now);
+        return accept();
+      };
+      return Response.json({}, { status: 422 });
+    };
+    await c.approve();
+    const due = c.rows("cases")[0]!.alert_due;
+    expect(due).toBe(new Date().toISOString());
+    c.mail.answer = accept;
+    later(11);
+    await run(c);
+    expect(alerts(c).map((a) => a.key)).toEqual([
+      expect.not.stringContaining("owed"),
+      `alert-owed-${c.id}-${due}`,
+    ]);
+  });
+
+  it("AC-10: a newer email's question saved while the AI writes about an older one stays", async () => {
+    const c = await sentCase();
+    c.mail.writer = async () => {
+      c.mail.writer = written("ask", "Which colour?");
+      await receive(c, { id: "in_2", from: COMPANY, created_at: "2026-02-01T11:00:00.000Z" });
+      return written("ask", "Which size?")();
+    };
+    await receive(c, { from: COMPANY });
+    const page = await c.view();
+    expect(page).toContain("Which colour?");
+    expect(page).not.toContain("Which size?");
+    expect(alerts(c).map((a) => a.key)).toEqual([`alert-${c.id}-in_2`]);
+    expect(c.rows("replies").find((r) => r.email_id === "in_1")!.outcome).toBe(
+      "Not answered: the case needs you.",
+    );
+  });
+
+  it("AC-10: a send that was not accepted drops the open question", async () => {
+    const { c, send } = await aboutToSend("first");
+    await stopped(stopAt(c, RECORD_SEND), send);
+    c.mail.writer = written("ask", "Which colour?");
+    await receive(c, { from: COMPANY });
+    const question = await questionId(c);
+    later(11);
+    await run(c);
+    expect(c.rows("emails")[0]!.state).toBe("uncertain");
+    expect(await c.view()).not.toContain('name="question"');
+    expect(await answer(c, "Blue", question)).toMatchObject({ status: 409 });
+  });
+
+  it.each([
+    ["bot", 0],
+    ["unsure", 1],
+  ])(
+    "AC-10: an older %s email, handled late, leaves the newer question open",
+    async (late, told) => {
+      const c = await sentCase();
+      c.mail.writer = written("ask", "Which colour?");
+      await stopped(stopAt(c, "UPDATE OF verdict ON replies"), () => receive(c, { from: COMPANY }));
+      await receive(c, { id: "in_2", from: COMPANY, created_at: "2026-02-01T11:00:00.000Z" });
+      const question = await questionId(c);
+      const before = [c.mail.writerCalls.length, alerts(c).length];
+      c.mail.ai = judged(late);
+      await recovers(c);
+      expect(c.rows("replies").find((r) => r.email_id === "in_1")!.verdict).toBe(late);
+      expect(await questionId(c)).toBe(question);
+      expect([c.mail.writerCalls.length, alerts(c).length]).toEqual([before[0], before[1]! + told]);
+      c.mail.writer = written("reply", "Please have a person reply.");
+      await answer(c, "Blue", question);
+      expect(replies(c).map((e) => e.key)).toEqual([`reply-${c.id}-in_2`]);
+    },
+  );
+
+  it("AC-7: an unclear alert about a second email is tried again with the same key", async () => {
+    const c = await sentCase(judged("person"));
+    await receive(c);
+    await stopped(stopAlerts(c), () => receive(c, { id: "in_2" }));
+    c.mail.answer = async () => Response.json({}, { status: 500 });
+    for (let i = 0; i < 2; i++) {
+      later(60);
+      await run(c);
+    }
+    const tries = alerts(c).filter((a) => a.key!.includes("in_2"));
+    const key = `alert-${c.id}-in_2-again`;
+    expect(tries.map((a) => a.key)).toEqual([key, key]);
+    expect(tries[1]!.message).toEqual(tries[0]!.message);
   });
 
   it.each([0, 1])("AC-14: an error on case %i does not stop the other", async (broken) => {
