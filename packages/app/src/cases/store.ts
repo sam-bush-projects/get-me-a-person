@@ -14,6 +14,7 @@ export interface Case extends CaseSummary {
   problem: string;
   facts: string;
   address: string;
+  alert_failed: number;
 }
 
 export interface Email {
@@ -46,7 +47,7 @@ export async function listCases(db: Db) {
 
 export async function createCase(
   db: Db,
-  c: Omit<Case, "state">,
+  c: Omit<Case, "state" | "alert_failed">,
   email: Pick<Email, "id" | "subject" | "body">,
 ) {
   const now = new Date().toISOString();
@@ -106,6 +107,23 @@ export async function recordSend(db: Db, caseId: string, emailId: string, result
       .prepare("UPDATE cases SET state = ? WHERE id = ? AND state = 'draft'")
       .bind(state.case, caseId),
   ]);
+}
+
+// `needs_you` only, so a `person` is never undone.
+export async function goOn(db: Db, caseId: string) {
+  const query = "UPDATE cases SET state = 'waiting' WHERE id = ? AND state = 'needs_you'";
+  await db.prepare(query).bind(caseId).run();
+}
+
+// `replyId` is null for an alert about a send.
+export async function recordAlert(db: Db, caseId: string, replyId: string | null, sent: boolean) {
+  const flag = "UPDATE cases SET alert_failed = ? WHERE id = ?";
+  const statements = [db.prepare(flag).bind(sent ? 0 : 1, caseId)];
+  if (replyId && sent) {
+    const query = "UPDATE replies SET alerted_at = ? WHERE case_id = ? AND email_id = ?";
+    statements.push(db.prepare(query).bind(new Date().toISOString(), caseId, replyId));
+  }
+  await db.batch(statements);
 }
 
 export async function findCases(db: Db, addresses: string[]) {

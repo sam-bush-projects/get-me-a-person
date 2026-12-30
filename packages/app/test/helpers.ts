@@ -161,6 +161,25 @@ export async function newCase(app = testApp(), form = FORM) {
 }
 
 type App = ReturnType<typeof testApp> & { address?: string };
+type CaseApp = Awaited<ReturnType<typeof newCase>>;
+
+// A case whose first email is sent, with the AI set to `ai`.
+export async function sentCase(ai = judged("bot")) {
+  const c = await newCase();
+  await c.approve();
+  c.mail.ai = ai;
+  return c;
+}
+
+// Every email posted after the approved first one.
+export const outbox = (c: CaseApp) =>
+  c.mail.calls
+    .filter((call) => call.init.method === "POST")
+    .slice(1)
+    .map(({ init }) => ({
+      key: new Headers(init.headers).get("Idempotency-Key"),
+      message: JSON.parse(init.body as string) as Record<string, string>,
+    }));
 
 export function signNotice(secret: string, body: string, at = Date.now()) {
   const stamp = String(Math.floor(at / 1000));
