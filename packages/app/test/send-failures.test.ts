@@ -142,6 +142,17 @@ describe("email-case-loop", () => {
     },
   );
 
+  it("AC-14: with two unclear sends, the first bounce is about the last one", async () => {
+    const { c, send } = await aboutToSend("follow-up");
+    c.env.DB.sql.exec("UPDATE emails SET state = 'uncertain', provider_id = NULL");
+    await send();
+    c.env.DB.sql.exec("UPDATE emails SET state = 'uncertain', provider_id = NULL");
+    await failureNotice(c, "email.bounced", "re_a");
+    expect(c.rows("emails").map((e) => e.provider_id)).toEqual([null, "re_a"]);
+    await failureNotice(c, "email.bounced", "re_b");
+    expect(c.rows("emails").map((e) => e.provider_id)).toEqual(["re_b", "re_a"]);
+  });
+
   it("AC-14: a notice about another address does not touch an unclear send", async () => {
     const c = await newCase();
     c.mail.answer = async () => new Response("{}", { status: 500 });

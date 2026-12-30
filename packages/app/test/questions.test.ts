@@ -27,7 +27,11 @@ async function unsureCase() {
 
 describe("email-case-loop", () => {
   it.each<[string, () => Promise<App>, string]>([
-    ["an unsure email", unsureCase, "If a person wrote this, answer them yourself."],
+    [
+      "an unsure email",
+      unsureCase,
+      "If a person wrote this, answer them yourself. The case page has a button",
+    ],
     ["a writer's question", askedCase, QUESTION],
   ])("AC-10: %s asks the owner, and the answer goes on", async (_, start, question) => {
     const c = await start();
