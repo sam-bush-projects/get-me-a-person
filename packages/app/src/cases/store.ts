@@ -1,10 +1,12 @@
 // All SQL lives here.
 import type { Db } from "../db.js";
+import { afterSend, MAX_APPROVALS_PER_HOUR } from "./domain.js";
+import type { CaseState, EmailState, SendResult } from "./domain.js";
 
 export interface CaseSummary {
   id: string;
   company: string;
-  state: string;
+  state: CaseState;
 }
 
 export interface Case extends CaseSummary {
@@ -19,7 +21,8 @@ export interface Email {
   to_address: string;
   subject: string;
   body: string;
-  state: string;
+  state: EmailState;
+  reason: string | null;
 }
 
 export async function listCases(db: Db) {
@@ -59,4 +62,32 @@ export async function getCase(db: Db, id: string) {
 export async function getEmail(db: Db, caseId: string) {
   const query = "SELECT * FROM emails WHERE case_id = ?";
   return (await db.prepare(query).bind(caseId).first()) as Email;
+}
+
+// True for only one caller: the one that may send. The limit is counted in the same statement,
+// so approvals at the same time can't pass it. False and still a draft: over the limit.
+export async function claimDraft(db: Db, emailId: string, body: string) {
+  const now = Date.now();
+  const hourAgo = new Date(now - 60 * 60 * 1000).toISOString();
+  const { meta } = await db
+    .prepare(
+      `UPDATE emails SET state = 'sending', body = ?, claimed_at = ?
+        WHERE id = ? AND state = 'draft'
+        AND (SELECT COUNT(*) FROM emails WHERE claimed_at > ?) < ?`,
+    )
+    .bind(body, new Date(now).toISOString(), emailId, hourAgo, MAX_APPROVALS_PER_HOUR)
+    .run();
+  return meta.changes === 1;
+}
+
+export async function recordSend(db: Db, caseId: string, emailId: string, result: SendResult) {
+  const state = afterSend(result);
+  const reason = result.state === "sent" ? null : result.reason;
+  const providerId = result.state === "sent" ? result.providerId : null;
+  await db.batch([
+    db
+      .prepare("UPDATE emails SET state = ?, reason = ?, provider_id = ? WHERE id = ?")
+      .bind(state.email, reason, providerId, emailId),
+    db.prepare("UPDATE cases SET state = ? WHERE id = ?").bind(state.case, caseId),
+  ]);
 }

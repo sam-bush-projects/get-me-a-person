@@ -1,4 +1,17 @@
 // The rules of a case. No I/O.
+export type EmailState = "draft" | "sending" | "sent" | "failed" | "uncertain";
+export type CaseState = "draft" | "waiting" | "needs_you";
+
+// Caps what a script or a stolen sign-in could send.
+export const MAX_APPROVALS_PER_HOUR = 10;
+
+export type SendResult =
+  { state: "sent"; providerId: string } | { state: "failed" | "uncertain"; reason: string };
+
+export function afterSend(result: SendResult): { email: EmailState; case: CaseState } {
+  return { email: result.state, case: result.state === "sent" ? "waiting" : "needs_you" };
+}
+
 // The random part is how incoming mail finds its case, so it must not be guessable.
 export function caseAddress(domain: string) {
   const random = crypto.getRandomValues(new Uint8Array(16));
@@ -17,8 +30,8 @@ export function firstEmail(problem: string, facts: string) {
   return { subject: "A customer needs help", body: parts.filter(Boolean).join("\n\n") };
 }
 
-// Never names the owner. Kept out of the stored text, so an edit can't remove it.
-const ASSISTANT_LINE = "I am an automated assistant writing for a customer.";
+// Never names the owner. Added when sending, so an edit can't remove it.
+export const ASSISTANT_LINE = "I am an automated assistant writing for a customer.";
 
 export function withAssistantLine(body: string) {
   return `${ASSISTANT_LINE}\n\n${body}`;
