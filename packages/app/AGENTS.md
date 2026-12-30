@@ -10,26 +10,31 @@ pnpm --filter @ai-bootstrap/app test       # also run by pnpm check
 
 ## Map
 
-| Path                 | What it is                                                                           |
-| -------------------- | ------------------------------------------------------------------------------------ |
-| `src/worker.ts`      | Worker entry. Fetches and caches the Cloudflare Access signing keys.                 |
-| `src/app.ts`         | `handle()`: sign-in, then origin, then routes.                                       |
-| `src/routes/`        | `cases.ts`: the case pages and actions.                                              |
-| `src/cases/`         | `domain.ts`: address, first email. `facts.ts`: refused numbers. `store.ts`: all SQL. |
-| `src/auth/access.ts` | `isOwner()`, `isSameOrigin()`: the only sign-in rules.                               |
-| `src/pages.ts`       | `html` (escapes every value), `page()` (headers) and the views.                      |
-| `src/db.ts`          | `Db`: the few D1 calls used.                                                         |
-| `migrations/`        | D1 schema.                                                                           |
-| `test/helpers.ts`    | `fakeD1()` (runs the real migrations in memory), `testEnv()`, `signIn()`.            |
-| `wrangler.jsonc`     | Deploy config. Setup by a human: `docs/setup.md`.                                    |
+| Path                 | What it is                                                                                   |
+| -------------------- | -------------------------------------------------------------------------------------------- |
+| `src/worker.ts`      | Worker entry. Fetches and caches the Cloudflare Access signing keys.                         |
+| `src/app.ts`         | `handle()`: sign-in, then origin, then routes.                                               |
+| `src/routes/`        | `cases.ts`: the case pages and actions.                                                      |
+| `src/cases/`         | `domain.ts`: states, address, first email. `facts.ts`: refused numbers. `store.ts`: all SQL. |
+| `src/email/`         | `resend.ts`: `sendEmail()`, the only call to Resend.                                         |
+| `src/auth/access.ts` | `isOwner()`, `isSameOrigin()`: the only sign-in rules.                                       |
+| `src/pages.ts`       | `html` (escapes every value), `page()` (headers) and the views.                              |
+| `src/db.ts`          | `Db`: the few D1 calls used.                                                                 |
+| `migrations/`        | D1 schema.                                                                                   |
+| `test/helpers.ts`    | `fakeD1()` (runs the real migrations in memory), `testEnv()`, `signIn()`.                    |
+| `wrangler.jsonc`     | Deploy config. Setup by a human: `docs/setup.md`.                                            |
 
 ## Specs
 
-- `docs/specs/email-case-loop.md` → `test/access.test.ts`, `test/worker.test.ts` (AC-1); `test/cases.test.ts` (AC-2 up to approval), `test/pages.test.ts` (AC-17)
+- `docs/specs/email-case-loop.md` → `test/access.test.ts`, `test/worker.test.ts` (AC-1); `test/cases.test.ts` (AC-2, AC-3), `test/pages.test.ts` (AC-17)
 
 ## Gotchas
 
 - New routes go in `src/routes/`, called from `handle()` after the sign-in and origin checks. GET changes nothing.
+- Send only after `claimDraft()` returns true. Nothing retries a `failed`, `uncertain` or `sending` email.
+- `claimDraft()` also enforces the hourly limit (`MAX_APPROVALS_PER_HOUR`). False with the email still a draft means over it: 429.
+- Reasons stored and shown are fixed text plus a status code.
+- `worker.ts` wraps `fetch`: Workers refuse it when called as a method of another object.
 - A textarea's value needs one line break after the opening tag and no other added space.
 - jose does not enforce an empty issuer or audience: keep the settings check in `isOwner()`.
 - Pages have no styles or scripts; the Content-Security-Policy blocks them.

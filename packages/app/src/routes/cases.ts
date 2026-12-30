@@ -1,7 +1,8 @@
 import type { Env } from "../app.js";
-import { caseAddress, firstEmail } from "../cases/domain.js";
+import { caseAddress, firstEmail, withAssistantLine } from "../cases/domain.js";
 import { hasForbiddenNumber } from "../cases/facts.js";
 import * as store from "../cases/store.js";
+import { sendEmail } from "../email/resend.js";
 import { casePage, homePage, html, newCasePage, page } from "../pages.js";
 
 // Exactly one plain address: no name, list or line break.
@@ -17,11 +18,22 @@ async function readForm(request: Request) {
 
 const NUMBER = "Leave out card and Social Security numbers.";
 
+const LIMIT = "Too many emails were approved in the last hour. Nothing was sent. Try again later.";
+
 const refused = (message: string, status = 400) =>
   page("Not saved", html`<p>${message}</p>`, status);
 
+function missingSetting(env: Env) {
+  const name = (["RESEND_API_KEY", "MAIL_DOMAIN"] as const).find((key) => !env[key]);
+  return name && refused(`The setting ${name} is empty.`, 500);
+}
+
+const toCase = (id: string) =>
+  new Response(null, { status: 303, headers: { Location: `/cases/${id}` } });
+
 async function create(request: Request, env: Env) {
-  if (!env.MAIL_DOMAIN) return refused("The setting MAIL_DOMAIN is empty.", 500);
+  const missing = missingSetting(env);
+  if (missing) return missing;
   const field = await readForm(request);
   const company = field("company");
   const support_address = field("support_address");
@@ -38,18 +50,43 @@ async function create(request: Request, env: Env) {
     { id, company, support_address, problem, facts, address },
     { id: crypto.randomUUID(), ...firstEmail(problem, facts) },
   );
-  return new Response(null, { status: 303, headers: { Location: `/cases/${id}` } });
+  return toCase(id);
+}
+
+async function approve(request: Request, env: Env, send: typeof fetch, c: store.Case) {
+  const missing = missingSetting(env);
+  if (missing) return missing;
+  const body = (await readForm(request))("body");
+  if (!body) return refused("The email is empty.");
+  if (hasForbiddenNumber(body)) return refused(NUMBER);
+  const email = await store.getEmail(env.DB, c.id);
+  if (await store.claimDraft(env.DB, email.id, body)) {
+    const result = await sendEmail(send, env.RESEND_API_KEY, {
+      id: email.id,
+      from: c.address,
+      to: email.to_address,
+      subject: email.subject,
+      text: withAssistantLine(body),
+    });
+    await store.recordSend(env.DB, c.id, email.id, result);
+  } else if ((await store.getEmail(env.DB, c.id)).state === "draft") {
+    return refused(LIMIT, 429);
+  }
+  return toCase(c.id);
 }
 
 /** Every page and action. The caller has already checked sign-in and origin. */
-export async function caseRoutes(request: Request, env: Env) {
+export async function caseRoutes(request: Request, env: Env, send: typeof fetch) {
   const { method } = request;
   const path = new URL(request.url).pathname;
   if (method === "GET" && path === "/") return homePage(await store.listCases(env.DB));
   if (method === "GET" && path === "/cases/new") return newCasePage();
   if (method === "POST" && path === "/cases") return create(request, env);
-  const id = /^\/cases\/([^/]+)$/.exec(path)?.[1];
-  const found = method === "GET" && id ? await store.getCase(env.DB, id) : null;
-  if (found) return casePage(found, await store.getEmail(env.DB, found.id));
+  const [, id, action] = /^\/cases\/([^/]+)(\/approve)?$/.exec(path) ?? [];
+  const found = id ? await store.getCase(env.DB, id) : null;
+  if (found && method === "GET" && !action) {
+    return casePage(found, await store.getEmail(env.DB, found.id));
+  }
+  if (found && method === "POST" && action) return approve(request, env, send, found);
   return page("Not found", html``, 404);
 }

@@ -1,4 +1,4 @@
-import { withAssistantLine } from "./cases/domain.js";
+import { ASSISTANT_LINE, withAssistantLine } from "./cases/domain.js";
 import type { Case, CaseSummary, Email } from "./cases/store.js";
 
 const ESCAPES: Record<string, string> = {
@@ -86,10 +86,30 @@ export function newCasePage() {
   );
 }
 
+const STATUS = {
+  sending: "Being sent. Reload the page to see the result.",
+  sent: "Sent.",
+  failed: "Not sent.",
+  uncertain: "This email may have been sent.",
+};
+
 // The parser drops one line break after <textarea>, so no other space may be added.
 // prettier-ignore
-const box = (text: string) => html`<textarea readonly rows="15" cols="40">
+const box = (text: string, attributes: Html) => html`<textarea ${attributes} rows="15" cols="40">
 ${text}</textarea>`;
+
+function emailView(caseId: string, email: Email) {
+  if (email.state !== "draft") {
+    return html`<p>${STATUS[email.state]} ${email.reason ?? ""}</p>
+      <p>${box(withAssistantLine(email.body), html`readonly`)}</p>`;
+  }
+  return html`<p>Nothing is sent until you approve. The email starts with:</p>
+    <p>${ASSISTANT_LINE}</p>
+    <form method="post" action="/cases/${caseId}/approve">
+      <p>${box(email.body, html`name="body"`)}</p>
+      <button>Approve and send</button>
+    </form>`;
+}
 
 export function casePage(c: Case, email: Email) {
   return page(
@@ -98,7 +118,6 @@ export function casePage(c: Case, email: Email) {
       <p>State: ${c.state}</p>
       <p>To: ${email.to_address}</p>
       <p>Subject: ${email.subject}</p>
-      <p>Draft of the first email. Nothing has been sent.</p>
-      <p>${box(withAssistantLine(email.body))}</p>`,
+      ${emailView(c.id, email)}`,
   );
 }

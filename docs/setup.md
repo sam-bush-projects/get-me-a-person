@@ -86,13 +86,14 @@ Status line: the project `statusLine` replaces your own. To keep yours, set `sta
 
 None of these is needed until slice 9's deploy. Run `wrangler` in `packages/app`. Keep real IDs, domains and emails out of this public repo.
 
-| Step                       | Command (human)                                                                                                                                             | Verify                                                        | State   |
-| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- | ------- |
-| D1 database and migrations | `npx wrangler d1 create get-me-a-person`; put its ID in `wrangler.jsonc` at deploy time, uncommitted; `npx wrangler d1 migrations apply DB --remote`        | `npx wrangler d1 migrations list DB --remote` shows none left | pending |
-| The site's address         | Give the Worker a custom domain in the Cloudflare dashboard (`workers.dev` is off)                                                                          | The address answers, with 403 before sign-in is set up        | pending |
-| Cloudflare Access          | Zero Trust, Access: add a self-hosted application for that address, allowing only your email. Copy its audience (AUD) tag                                   | Opening the address asks you to sign in                       | pending |
-| Worker secrets for sign-in | `npx wrangler secret put <name>` for `TEAM_DOMAIN` (`https://<team>.cloudflareaccess.com`, no trailing slash), `POLICY_AUD` (the AUD tag) and `OWNER_EMAIL` | `npx wrangler secret list` names all three                    | pending |
-| Sending domain             | Choose the domain cases send from (ask the maintainer before any DNS change). `npx wrangler secret put MAIL_DOMAIN`                                         | `npx wrangler secret list` names it                           | pending |
+| Step                       | Command (human)                                                                                                                                                            | Verify                                                        | State   |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- | ------- |
+| D1 database and migrations | `npx wrangler d1 create get-me-a-person`; put its ID in `wrangler.jsonc` at deploy time, uncommitted; `npx wrangler d1 migrations apply DB --remote`                       | `npx wrangler d1 migrations list DB --remote` shows none left | pending |
+| The site's address         | Give the Worker a custom domain in the Cloudflare dashboard (`workers.dev` is off)                                                                                         | The address answers, with 403 before sign-in is set up        | pending |
+| Cloudflare Access          | Zero Trust, Access: add a self-hosted application for that address, allowing only your email. Copy its audience (AUD) tag                                                  | Opening the address asks you to sign in                       | pending |
+| Worker secrets for sign-in | `npx wrangler secret put <name>` for `TEAM_DOMAIN` (`https://<team>.cloudflareaccess.com`, no trailing slash), `POLICY_AUD` (the AUD tag) and `OWNER_EMAIL`                | `npx wrangler secret list` names all three                    | pending |
+| Sending domain             | Choose the domain cases send from (ask the maintainer before any DNS change). `npx wrangler secret put MAIL_DOMAIN`                                                        | `npx wrangler secret list` names it                           | pending |
+| Resend API key             | In Resend, verify the sending domain (the row above; ask the maintainer before any DNS change) and create a sending-only API key. `npx wrangler secret put RESEND_API_KEY` | `npx wrangler secret list` names it                           | pending |
 
 ## Pending live procedures
 

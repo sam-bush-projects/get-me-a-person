@@ -11,6 +11,7 @@ export default {
       jwks ??= createRemoteJWKSet(new URL(`${env.TEAM_DOMAIN}/cdn-cgi/access/certs`));
       return jwks(header, token);
     };
-    return handle(request, env, { keys });
+    // Wrapped: Workers refuse `fetch` called as a method of another object.
+    return handle(request, env, { keys, fetch: (input, init) => fetch(input, init) });
   },
 };

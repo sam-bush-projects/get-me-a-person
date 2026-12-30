@@ -53,6 +53,7 @@ export function testEnv(overrides: Partial<Omit<Env, "DB">> = {}) {
     TEAM_DOMAIN: "https://team.example.com",
     POLICY_AUD: "test-audience",
     OWNER_EMAIL: "owner@example.com",
+    RESEND_API_KEY: "test-resend-key", // credential-scan: allow
     MAIL_DOMAIN: "mail.example.com",
     ...overrides,
   } satisfies Env;
@@ -81,19 +82,33 @@ export function signIn({
 
 export const SITE = "https://app.example.com";
 
+// Resend stand-in: records every call. Set `answer` to change what it does.
+export function fakeMail() {
+  const mail = {
+    calls: [] as { url: string; init: RequestInit }[],
+    answer: async (): Promise<Response> => Response.json({ id: "re_1" }),
+    fetch: async (input: string | URL | Request, init: RequestInit = {}) => {
+      mail.calls.push({ url: String(input), init });
+      return mail.answer();
+    },
+  };
+  return mail;
+}
+
 // The app as the signed-in owner uses it: `get` a page, `post` a form.
 export function testApp() {
   const env = testEnv();
+  const mail = fakeMail();
   const token = signIn();
   async function send(path: string, fields?: Record<string, string>) {
     const headers = { "Cf-Access-Jwt-Assertion": await token, Origin: SITE };
     const body = fields && new URLSearchParams(fields);
     const init = body ? { method: "POST", headers, body } : { headers };
-    return handle(new Request(SITE + path, init), env, { keys });
+    return handle(new Request(SITE + path, init), env, { keys, fetch: mail.fetch });
   }
   const rows = (table: "cases" | "emails") =>
     env.DB.sql.prepare(`SELECT * FROM ${table}`).all() as Record<string, string>[];
-  return { env, rows, get: (path: string) => send(path), post: send };
+  return { env, mail, rows, get: (path: string) => send(path), post: send };
 }
 
 export const FORM = {
@@ -116,5 +131,6 @@ export async function newCase(app = testApp(), form = FORM) {
   const view = async () => (await app.get(path)).text();
   const box = /<textarea[^>]*>\n?([\s\S]*?)<\/textarea>/;
   const draft = unescape(box.exec(await view())?.[1] ?? "");
-  return { ...app, id: row.id!, address: row.address!, path, view, draft };
+  const approve = (body = draft) => app.post(`${path}/approve`, { body });
+  return { ...app, id: row.id!, address: row.address!, path, view, draft, approve };
 }

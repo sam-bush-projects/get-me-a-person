@@ -70,6 +70,9 @@ Slice 2 is everything up to a saved draft, shown read-only. Slice 3 adds the app
 - `Env` gains `RESEND_API_KEY` and `MAIL_DOMAIN`. If either is empty, creating or approving answers 500 with a message naming the setting; nothing is saved or claimed.
 - `handle()`'s `deps` gains `fetch`. `worker.ts` passes `(input, init) => fetch(input, init)`: Workers refuse `fetch` called as a method of another object.
 - Tests: `test/cases.test.ts` drives `handle()` with a fake `fetch` that records calls. AC-2: nothing sent on create or on viewing; the one send's from, to, key, text; an edited text is sent and still has the line; each failure kind sets the states and reason. AC-3: approvals one after the other and at the same time (the first still sending) make one call, also after `failed` and `uncertain`. `test/access.test.ts` gains AC-1 cases for the new routes and a post with our `Origin` but no sign-in; those are guards and pass already.
+- Slice 3 also widens the separators in `src/cases/facts.ts`, for both the form and the edited email: up to 3 characters between digit groups, each any white space (non-breaking spaces too), any dash, a dot or an invisible formatting character. Across a line break, only a 4-4-4-4 or 4-6-5 card that passes the Luhn check and a 3-2-4 number count, so phone numbers and dates on neighbouring lines are accepted. Nine digits with no separator stay allowed, as an order number.
+- Approvals are limited (slice 3's review): at most 10 emails claimed in the last hour, counted inside the claim's own `UPDATE` by `claimed_at`. Over it the answer is 429 with a message, nothing is sent and the email stays a draft. This is separate from the 50-a-day limit, which never blocks the owner.
+- Slice 3's migration is `0003_send_result.sql`: `ALTER TABLE emails ADD COLUMN` for `reason`, `provider_id` and `claimed_at` (ISO time, null until claimed; slices 6 and 8 can use it).
 
 **Risks:** `AGENTS.md` is 9 bytes under its cap: trim it before adding to it. Unit tests use a D1 fake because it runs the real SQL with no Docker; it is not D1, so the first deployed case is the real check. Golden slice lines move to this package in a separate PR after slice 3.
 
@@ -78,8 +81,8 @@ Slice 2 is everything up to a saved draft, shown read-only. Slice 3 adds the app
 | #   | State       | Branch                       | PR  |
 | --- | ----------- | ---------------------------- | --- |
 | 1   | merged      | feat/app-sign-in             | 9   |
-| 2   | in review   | claude/project-thread-8c03va |     |
-| 3   | not started |                              |     |
+| 2   | merged      | claude/project-thread-8c03va | 10  |
+| 3   | in review   | claude/project-thread-xhxfys |     |
 | 4   | not started |                              |     |
 | 5   | not started |                              |     |
 | 6   | not started |                              |     |
@@ -89,10 +92,10 @@ Slice 2 is everything up to a saved draft, shown read-only. Slice 3 adds the app
 
 ## Next session
 
-Start line: `Build slice 3 of docs/specs/email-case-loop.md`, in a new session from latest main.
+Start line: `Build slice 4 of docs/specs/email-case-loop.md`, in a new session from latest main.
 
-Now: branch claude/project-thread-8c03va, uncommitted none, last `pnpm check` passed, next action merge slice 2's PR.
+Now: branch claude/project-thread-xhxfys, uncommitted none, last `pnpm check` passed, next action merge slice 3's PR.
 
-Read: the spec, `packages/app/AGENTS.md`, `packages/app/test/helpers.ts`, `packages/app/src/routes/cases.ts`.
+Read: the spec, `packages/app/AGENTS.md`, `packages/app/test/helpers.ts` (`testApp()`, `newCase()`, `fakeMail()`), `packages/app/src/cases/store.ts`.
 
-Lessons: Node 26 is required (`.nvmrc`); a cloud container may have an older one. Tests are about half of a slice's core lines, so plan source at under 250. Read this whole file before writing tests: "From the spec's last review" adds rules the criteria don't show.
+Lessons: Node 26 is required (`.nvmrc`); a cloud container may have an older one. Tests are about half of a slice's core lines, so plan source at under 250. Read this whole file before writing tests: "From the spec's last review" adds rules the criteria don't show. `getEmail()` assumes one email per case: slice 4 breaks that. Nearly all of `pnpm check`'s time is one file, `review-verdicts.test.ts`; while building, run the app's own tests.
