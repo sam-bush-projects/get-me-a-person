@@ -19,6 +19,8 @@ export async function alertOwner(
   },
 ) {
   const { c, reply, what, note, link } = alert;
+  // A closed case's text must not be mailed again, with a dead link.
+  if (!(await store.getCase(env.DB, c.id))) return;
   const theirs =
     reply &&
     `The company's email:\n\nFrom: ${reply.from_address}\nSubject: ${reply.subject}\n\n${reply.body}`;

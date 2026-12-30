@@ -89,6 +89,7 @@ None of these is needed until slice 16's deploy. Run `wrangler` in `packages/app
 | Step                       | Command (human)                                                                                                                                                                                                         | Verify                                                           | State   |
 | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- | ------- |
 | D1 database and migrations | `npx wrangler d1 create get-me-a-person`; put its ID in `wrangler.jsonc` at deploy time, uncommitted; `npx wrangler d1 migrations apply DB --remote`                                                                    | `npx wrangler d1 migrations list DB --remote` shows none left    | pending |
+| First deploy               | `npx wrangler deploy`. The app answers 403 to everyone until sign-in is set up. A secret set later takes effect without a new deploy                                                                                    | `npx wrangler deployments list` shows it                         | pending |
 | The site's address         | Give the Worker a custom domain in the Cloudflare dashboard (`workers.dev` is off)                                                                                                                                      | The address answers, with 403 before sign-in is set up           | pending |
 | Cloudflare Access          | Zero Trust, Access: add a self-hosted application for that address, allowing only your email. Copy its audience (AUD) tag                                                                                               | Opening the address asks you to sign in                          | pending |
 | Worker secrets for sign-in | `npx wrangler secret put <name>` for `TEAM_DOMAIN` (`https://<team>.cloudflareaccess.com`, no trailing slash), `POLICY_AUD` (the AUD tag) and `OWNER_EMAIL`                                                             | `npx wrangler secret list` names all three                       | pending |
@@ -98,6 +99,35 @@ None of these is needed until slice 16's deploy. Run `wrangler` in `packages/app
 | Resend webhook             | In Resend, add a webhook for `email.received`, `email.bounced`, `email.failed` and `email.suppressed` to `https://<site>/webhooks/resend`; `npx wrangler secret put RESEND_WEBHOOK_SECRET`                              | `npx wrangler secret list` names it                              | pending |
 | Claude API key             | In an organization with 30-day data retention (the model refuses zero retention): `npx wrangler secret put ANTHROPIC_API_KEY`. Alerts come from `alerts@<MAIL_DOMAIN>`                                                  | `npx wrangler secret list` names it                              | pending |
 | Access bypass for notices  | Zero Trust, Access: bypass exactly the path `/webhooks/resend`                                                                                                                                                          | A `POST` there with no sign-in answers 400, not the sign-in page | pending |
+
+### The first case (email-case-loop AC-18)
+
+Run in `packages/app`, after every row above is done. "The company" is a second mailbox of yours. Use an invented problem.
+
+1. Apply new migrations and deploy:
+
+   ```sh
+   npx wrangler d1 migrations apply DB --remote
+   npx wrangler deploy
+   ```
+
+2. On the site, add a case. Support email address: the second mailbox. Problem: `My order has not arrived.` Facts: `Order number 1234-5678`. Approve the email.
+3. From the second mailbox, reply to that email: `Hello, I am the virtual assistant. I can help with orders and returns. What would you like help with today?` Within about 2 minutes, one automatic reply arrives there, in the same thread, and no alert reaches you.
+4. Reply again: `Hi, this is Kim from the support team. I read your message and I am looking at your order myself now. I will write to you tomorrow.` Within about 2 minutes, one alert reaches you.
+5. Wait 30 minutes. Nothing more arrives in either mailbox. This prints 2 sent emails, the first one and the answer:
+
+   ```sh
+   npx wrangler d1 execute DB --remote --command "SELECT state, count(*) AS emails FROM emails GROUP BY state"
+   ```
+
+6. On the case page, tick the box and press "Close and delete". If it was the only case, the first command prints four zeros. The second prints `person` and 1:
+
+   ```sh
+   npx wrangler d1 execute DB --remote --command "SELECT (SELECT count(*) FROM cases) AS cases, (SELECT count(*) FROM emails) AS emails, (SELECT count(*) FROM replies) AS replies, (SELECT count(*) FROM questions) AS questions"
+   npx wrangler d1 execute DB --remote --command "SELECT result, replies FROM closed_cases"
+   ```
+
+7. Record the date and the counts, with no address and no email text, under Live procedure results in `docs/specs/email-case-loop.md`.
 
 ## Pending live procedures
 
@@ -138,6 +168,6 @@ A spec stays `approved (… pending after merge)` until these are recorded in it
 | commit-conventions     | AC-7        | The Require `pr-title` row (above), then a draft PR with a bad title, after merge                                            | done 2026-12-26 (PR 122)                            |
 | usage-handoff          | AC-6        | Trusted local Pro or Max session, after merge. `check` is red at 1: restore it                                               | done 2026-12-26                                     |
 | retro-collect-week     | AC-5        | `pnpm retro:collect --since 2026-12-21 --until 2026-12-27 --repo sam-bush-projects/ai-bootstrap` after merge, `gh` signed in | done 2026-12-30                                     |
-| email-case-loop        | AC-18       | The app deployed and a second mailbox, after slice 16 merges                                                                 | pending                                             |
+| email-case-loop        | AC-18       | "The first case" above, after slice 16 merges and every App deployment row is done                                           | pending                                             |
 | email-case-loop        | AC-19       | After slice 6: `ANTHROPIC_API_KEY=... pnpm --filter app samples`                                                             | pending                                             |
 | email-case-loop        | AC-22       | After slice 8: `ANTHROPIC_API_KEY=... pnpm --filter app samples:replies`, then read the replies                              | pending                                             |

@@ -59,6 +59,15 @@ export interface Reply {
   note: string | null;
 }
 
+export interface ClosedCase {
+  id: string;
+  company: string;
+  opened_at: string;
+  ended_at: string;
+  result: CaseState;
+  replies: number;
+}
+
 export type NewReply = Omit<Reply, "verdict" | "note" | "outcome">;
 
 export interface Question {
@@ -113,10 +122,10 @@ const insertQuestion = (
   db
     .prepare(
       `INSERT INTO questions (id, case_id, email_id, question, created_at)
-        SELECT ?, ?, ?, ?, ?
-        WHERE NOT EXISTS (SELECT 1 FROM questions WHERE case_id = ? AND answer IS NULL)`,
+        SELECT ?, ?, ?, ?, ? FROM cases
+        WHERE id = ? AND NOT EXISTS (SELECT 1 FROM questions WHERE case_id = ? AND answer IS NULL)`,
     )
-    .bind(id, caseId, emailId, question, new Date().toISOString(), caseId);
+    .bind(id, caseId, emailId, question, new Date().toISOString(), caseId, caseId);
 
 // What started before this and is unfinished was stopped.
 const halfwayAgo = () => new Date(Date.now() - HALFWAY).toISOString();
@@ -157,7 +166,7 @@ export async function getCase(db: Db, id: string) {
 // The first email. `emails` is outgoing only: what companies send is in `replies`.
 export async function getEmail(db: Db, caseId: string) {
   const query = "SELECT * FROM emails WHERE case_id = ? AND answers IS NULL AND follow_up = 0";
-  return (await db.prepare(query).bind(caseId).first()) as Email;
+  return (await db.prepare(query).bind(caseId).first()) as Email | null;
 }
 
 export async function listAnswers(db: Db, caseId: string) {
@@ -174,8 +183,7 @@ export async function listFollowUps(db: Db, caseId: string) {
 }
 
 // Emails the owner approved in the last hour. Binds `hourAgo()`, then `MAX_APPROVALS_PER_HOUR`.
-const UNDER_HOURLY_LIMIT = `(SELECT COUNT(*) FROM emails
-  WHERE claimed_at > ? AND (answers IS NULL AND follow_up = 0 OR take_over = 1)) < ?`;
+const UNDER_HOURLY_LIMIT = "(SELECT COUNT(*) FROM sends WHERE claimed_at > ? AND approved) < ?";
 const hourAgo = () => new Date(Date.now() - 60 * 60 * 1000).toISOString();
 
 // True for only one caller: the one that may send. The limit is counted in the same statement,
@@ -246,7 +254,7 @@ export async function markPerson(db: Db, caseId: string, emailId: string) {
 }
 
 // The daily limit, for every automatic email. Binds `dayAgo()`, then `MAX_SENDS_PER_DAY`.
-const UNDER_DAILY_LIMIT = "(SELECT COUNT(*) FROM emails WHERE claimed_at > ?) < ?";
+const UNDER_DAILY_LIMIT = "(SELECT COUNT(*) FROM sends WHERE claimed_at > ?) < ?";
 const dayAgo = () => new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
 
 // One statement, so neither a change of state nor a limit can be passed by. True: send it.
@@ -536,14 +544,16 @@ export async function findCases(db: Db, addresses: string[]) {
   return (results as { id: string }[]).map((c) => c.id);
 }
 
-// One copy per case: a notice can be delivered again. Returns the cases where it is new.
+// One copy per case: a notice can be delivered again. None for a case closed meanwhile.
+// Returns the cases where it is new.
 export async function addReply(db: Db, caseIds: string[], r: NewReply) {
   const { results } = await db
     .prepare(
       `INSERT INTO replies
         (case_id, email_id, from_address, subject, body, attachments, received_at,
           authenticated, thread, handling_since)
-        SELECT value, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM json_each(?) WHERE true
+        SELECT cases.id, ?, ?, ?, ?, ?, ?, ?, ?, ?
+        FROM json_each(?) JOIN cases ON cases.id = json_each.value WHERE true
         ON CONFLICT DO NOTHING RETURNING case_id`,
     )
     .bind(
@@ -618,4 +628,50 @@ export async function listReplies(db: Db, caseId: string) {
   const query = "SELECT * FROM replies WHERE case_id = ? ORDER BY received_at";
   const { results } = await db.prepare(query).bind(caseId).all();
   return results as Reply[];
+}
+
+// Keeps the outcome and deletes the rest, in one batch. True if this call closed the case. False
+// and still there: an email is being sent.
+export async function closeCase(db: Db, caseId: string) {
+  const keep = db
+    .prepare(
+      `INSERT INTO closed_cases (id, company, opened_at, ended_at, result, replies)
+        SELECT id, company, created_at,
+          coalesce((SELECT min(received_at) FROM replies
+            WHERE case_id = cases.id AND verdict = 'person'), ?),
+          state,
+          (SELECT COUNT(*) FROM emails WHERE case_id = cases.id
+            AND answers IS NOT NULL AND take_over = 0 AND state <> 'failed')
+        FROM cases WHERE id = ?
+          AND NOT EXISTS (SELECT 1 FROM emails WHERE case_id = cases.id AND state = 'sending')
+        ON CONFLICT DO NOTHING`,
+    )
+    .bind(new Date().toISOString(), caseId);
+  // Every later statement runs only once the outcome is kept.
+  const closed = "EXISTS (SELECT 1 FROM closed_cases WHERE id = ?)";
+  const sends = db
+    .prepare(
+      `INSERT INTO closed_sends (claimed_at, approved)
+        SELECT claimed_at, approved FROM sends WHERE case_id = ? AND claimed_at > ? AND ${closed}`,
+    )
+    .bind(caseId, dayAgo(), caseId);
+  // In this order: foreign keys.
+  const deletes = ["questions", "replies", "emails", "cases"].map((table) => {
+    const column = table === "cases" ? "id" : "case_id";
+    const query = `DELETE FROM ${table} WHERE ${column} = ? AND ${closed}`;
+    return db.prepare(query).bind(caseId, caseId);
+  });
+  const [kept] = await db.batch([keep, sends, ...deletes]);
+  return kept!.meta.changes === 1;
+}
+
+// A send older than a day counts against no limit.
+export async function forgetSends(db: Db) {
+  await db.prepare("DELETE FROM closed_sends WHERE claimed_at <= ?").bind(dayAgo()).run();
+}
+
+export async function listClosed(db: Db) {
+  const query = "SELECT * FROM closed_cases ORDER BY ended_at DESC";
+  const { results } = await db.prepare(query).all();
+  return results as ClosedCase[];
 }

@@ -42,4 +42,16 @@ describe("email-case-loop", () => {
     expect(form).toContain("&quot;&gt;&lt;script&gt;alert(1)&lt;/script&gt;");
     expect(form).not.toContain("<script");
   });
+
+  it("AC-17: HTML in the company of a closed case shows as plain text", async () => {
+    const attack = `<script>alert("1")</script>`;
+    const c = await newCase(testApp(), { ...FORM, company: attack });
+    await c.post(`${c.path}/close`, { confirm: "yes" });
+
+    const home = await (await c.get("/")).text();
+
+    expect(home).toContain("Closed cases");
+    expect(home).toContain("&lt;script&gt;alert(&quot;1&quot;)&lt;/script&gt;");
+    expect(home).not.toContain("<script");
+  });
 });

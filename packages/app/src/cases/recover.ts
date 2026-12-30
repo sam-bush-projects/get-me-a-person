@@ -26,7 +26,9 @@ export async function recoverAll(env: Env, send: typeof fetch) {
     });
   const replies = async () =>
     runEach(await store.claimUnfinished(env.DB), async (reply) => {
-      const c = (await store.getCase(env.DB, reply.case_id))!;
+      const c = await store.getCase(env.DB, reply.case_id);
+      // Closed since it was claimed.
+      if (!c) return;
       // A `bot` one is not judged again: the owner may have said that it is a bot.
       if (reply.verdict) await answerHeld(env, send, c.site, c, reply, again);
       else await handleReply(env, send, c.site, c.id, reply, again);
@@ -41,5 +43,6 @@ export async function recoverAll(env: Env, send: typeof fetch) {
         emailId: `owed-${c.id}-${c.alert_due}`,
       }),
     );
-  await runEach([emails, replies, alerts], (step) => step());
+  const sends = () => store.forgetSends(env.DB);
+  await runEach([sends, emails, replies, alerts], (step) => step());
 }

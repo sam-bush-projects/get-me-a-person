@@ -46,7 +46,7 @@ Reviewed 2026-12-27 by the main session, updated 2026-12-29. Paths are under `pa
 13. `test/recover.test.ts`: emails and replies left halfway. Details below.
 14. More in `test/recover.test.ts`: alerts owed. Details below.
 15. `test/take-over.test.ts` (AC-15). Details below.
-16. `test/close.test.ts` (AC-16), the commands for AC-18: copy the outcome and delete in one batch. Notes below.
+16. `test/close.test.ts` (AC-16), the commands for AC-18: copy the outcome and delete in one batch. Details below.
 
 **Slice 1 interfaces**
 
@@ -203,50 +203,76 @@ Split at the plan: closing (AC-16) and the live run (AC-18) are slice 16.
 - Case page: the take-over form near the top, with "To:", "Subject:", the assistant line above the box, the text box and "Approve and send". It says that the message shows the company the owner's address. A sent one shows under the email it answers, next to an automatic answer if there is one, headed "Your message to <address>".
 - Tests, `test/take-over.test.ts`, AC-15: nothing is sent before approval, on viewing or on refusal; the one send's from, to, subject, headers, key, assistant line and address, and an edited text; the address edited out, an empty text, a card number, a changed `to`; approved twice, one after the other and at once; not on a case that is `waiting` or `needs_you`; the person's email fails the sender check or is a `no-reply`: the support address; refused, unclear, stopped (the recovery doesn't send it again) and bounced: still `person`, one alert; the 11th approval in an hour, with first emails and take-overs mixed, is 429 and can be sent later; the 50 a day doesn't stop it. Marking: from `unsure`, `bot` and `failed`, the question is gone, an old answer form is 409, no follow-up and no automatic reply after it, the message is ready; an unjudged or unknown email changes nothing; an answer being written when the owner marks it is not sent, and nothing it would have asked or reported reaches the owner (`answerBot()` reads the state again after the writer); an email that had an automatic answer shows both. `test/access.test.ts`, AC-1: both new routes. `test/pages.test.ts`, AC-17: HTML in the subject and address on the form.
 
-**Slice 16, notes for its plan**
+**Slice 16 in detail** (reviewed 2026-12-30)
 
-- What stays goes in its own table (company, time taken, result, number of automatic replies: `answers` not null and `take_over` 0). Delete `questions`, `replies`, `emails` and the case in the same batch.
-- The hourly and daily limits count `emails` rows. Closing must not reset them, or a script could open, send and close without end: keep the times of sends, with nothing else, for a day.
-- Don't close while an email is `sending`. Handling that is still going on when the case goes must store nothing: `getCase()` is then null, and `questions` has no foreign key.
-- A notice for a closed case matches nothing: 200, nothing stored.
+It changes more than 4 source files because a case can go while any slow call runs: the store, the page and every handler that waits must cope. The two-case test in `test/send-failures.test.ts` was left over from PR 35.
+
+- `0015_close.sql`:
+  - `closed_cases`: `id` (the case's id, primary key, so a repeat adds nothing), `company`, `opened_at`, `ended_at`, `result`, `replies`. Nothing else stays of a case.
+  - `closed_sends`: `claimed_at`, `approved` (0 or 1). Only times, so closing a case doesn't reset the hourly and daily limits.
+  - A view `sends` (`case_id`, `claimed_at`, `approved`): every `emails` row with a `claimed_at`, `approved` being 1 for a first email or a take-over (`answers IS NULL AND follow_up = 0 OR take_over = 1`), and every `closed_sends` row with a null `case_id`. `UNDER_HOURLY_LIMIT` and `UNDER_DAILY_LIMIT` count this view, so the rule for "approved" is written once and their parameters stay as they are.
+- `closeCase(db, caseId)` in `store.ts`, one batch, true if the case was closed by this call. First: `INSERT INTO closed_cases ... SELECT ... FROM cases WHERE id = ? AND NOT EXISTS (an email of it in 'sending') ON CONFLICT DO NOTHING`. `ended_at`: the first `received_at` of a reply with verdict `person`, else now. `result`: the case's last state. `replies`: automatic answers that were not refused (`answers` not null, `take_over` 0, `state <> 'failed'`). Every later statement runs only if `closed_cases` has the id: copy the `sends` of this case from the last 24 hours into `closed_sends`, then delete `questions`, `replies`, `emails`, the case, in that order (foreign keys).
+- `forgetSends(db)`: deletes `closed_sends` older than 24 hours. The hourly run calls it, as the first part in `recoverAll()`.
+- `listClosed(db)`, newest `ended_at` first.
+- `domain.ts`: `closedResult(state)`: `person` "A person replied.", `draft` "Nothing was sent.", else "No person replied."; `timeTaken(from, to)`: "under an hour", "1 hour", "N hours" below 48 hours, then "N days" (rounded down).
+- `POST /cases/<id>/close`, field `confirm` = `yes`, from a required checkbox (there are no scripts). Without it 400, "Tick the box to close the case. Nothing was deleted." While an email is `sending`: 409, "An email is being sent. Nothing was deleted. Try again later." Closed: 303 to `/`. A case that is not there: also 303 to `/`, so a double click never ends on an error. Any state can be closed, `draft` too.
+- Case page, last on the page, not while the first email is being sent: the form with the checkbox "Delete this case's emails, facts and addresses", the button "Close and delete", and "This can't be undone. The app keeps the company, the time taken, the result and the number of replies. The email, AI and database services keep their own copies for a time, and alerts stay in your mailbox." (D1's Time Travel can restore 7 days on the free plan, 30 on the paid one.)
+- Home page: "Closed cases", only if there are any: company, result, time taken, and "1 automatic reply" or "N automatic replies". Escaped by `html`.
+- **Handling that goes on while the case is closed** stores nothing, sends nothing and doesn't throw at the places that wait for a slow call:
+  - `insertQuestion()` selects from `cases`, so it adds nothing for a closed case (`questions` has no foreign key).
+  - `addReply()` takes the case ids from `cases`, so a case closed while the email was fetched gets no row and no foreign key error.
+  - `alertOwner()` reads the case first and does nothing if it is gone. An alert about a deleted case would mail its text again, with a dead link.
+  - `getEmail()` returns `Email | null`; its callers stop on null. `answerBot()` reads it before the writer and stops; after the writer, and after a refused claim, a null case stops it. `recoverAll()` skips a reply whose case is gone.
+- A notice for a closed case matches nothing: 200, nothing stored (`findCases()` as it is).
+- AC-18: the commands are in `docs/setup.md`, "The first case". Written with this plan.
+- Tests, `test/close.test.ts`, AC-16, fake timers as in `take-over.test.ts`:
+  - A case with a first email, a bot reply with an automatic answer, a question, a person's reply and a take-over is closed: no row in `cases`, `emails`, `replies`, `questions`; no column of any table holds the support address, the case address, the problem, the facts or an email's text (dump every table); `closed_cases` has the company, the times, the result and 1 reply. The home page shows them; the case page is 404.
+  - Time taken ends at the person's first email, not at the close. Results for `draft`, `waiting`, `needs_you`, `stuck` and `person`. A refused answer isn't counted. `timeTaken()` in a table.
+  - Another case, with all its rows, is untouched.
+  - No tick: 400 and nothing changes. An email in `sending`: 409 and nothing changes, then it can be closed after the recovery. Closed twice, one after the other and at once: 303 both, one row.
+  - The limits: 10 approvals, all closed, the 11th is 429, and allowed after an hour; the daily limit counts closed sends too (an automatic answer is held at 50); `closed_sends` holds only `claimed_at` and `approved`, and is empty after the hourly run a day later.
+  - Closed while the AI judges (`bot`, `person`, `unsure`), while the writer writes (`reply`, `ask`, `unknown`), and while Resend is asked for the email: answer 200, no row anywhere, no email to the company, no alert.
+  - A notice and a bounce for a closed case: 200, nothing stored.
+  - The page says that providers keep copies. HTML in the company name on the home page's closed list is text (AC-17, in `test/pages.test.ts`).
+  - `test/access.test.ts`, AC-1: the new route. `test/send-failures.test.ts`, AC-14: two cases, each with an unclear email to the same address; the bounce goes to the case its `from` names, and the other stays `uncertain`.
 
 **Risks:** `AGENTS.md` is 9 bytes under its cap: trim it before adding to it. Unit tests use a D1 fake because it runs the real SQL with no Docker; it is not D1, so the first deployed case is the real check. Golden slice lines move to this package in a separate PR after slice 3.
 
 ## Slices
 
-| #   | State       | Branch                       | PR  |
-| --- | ----------- | ---------------------------- | --- |
-| 1   | merged      | feat/app-sign-in             | 9   |
-| 2   | merged      | claude/project-thread-8c03va | 10  |
-| 3   | merged      | claude/project-thread-xhxfys | 12  |
-| 4   | merged      | claude/project-thread-644edy | 16  |
-| 5   | merged      | claude/project-thread-p9cjdj | 19  |
-| 6   | merged      | claude/project-thread-zhtcv9 | 21  |
-| 7   | merged      | claude/project-thread-jgrlsn | 22  |
-| 8   | merged      | claude/project-thread-df8zkc | 25  |
-| 9   | merged      | claude/project-thread-cr5bah | 26  |
-| 10  | merged      | claude/project-thread-17n9mv | 27  |
-| 11  | merged      | claude/project-thread-8mhlqd | 30  |
-| 12  | merged      | claude/project-thread-zhrhbs | 31  |
-| 13  | merged      | claude/project-thread-y85gci | 32  |
-| 14  | merged      | claude/project-thread-p1oe7i | 33  |
-| 15  | merged      | claude/project-thread-5cpahd | 34  |
-| 16  | not started |                              |     |
+| #   | State     | Branch                       | PR  |
+| --- | --------- | ---------------------------- | --- |
+| 1   | merged    | feat/app-sign-in             | 9   |
+| 2   | merged    | claude/project-thread-8c03va | 10  |
+| 3   | merged    | claude/project-thread-xhxfys | 12  |
+| 4   | merged    | claude/project-thread-644edy | 16  |
+| 5   | merged    | claude/project-thread-p9cjdj | 19  |
+| 6   | merged    | claude/project-thread-zhtcv9 | 21  |
+| 7   | merged    | claude/project-thread-jgrlsn | 22  |
+| 8   | merged    | claude/project-thread-df8zkc | 25  |
+| 9   | merged    | claude/project-thread-cr5bah | 26  |
+| 10  | merged    | claude/project-thread-17n9mv | 27  |
+| 11  | merged    | claude/project-thread-8mhlqd | 30  |
+| 12  | merged    | claude/project-thread-zhrhbs | 31  |
+| 13  | merged    | claude/project-thread-y85gci | 32  |
+| 14  | merged    | claude/project-thread-p1oe7i | 33  |
+| 15  | merged    | claude/project-thread-5cpahd | 34  |
+| 16  | in review | claude/project-thread-jmzmrr |     |
 
 ## Next session
 
-Start line: `Build slice 16 of docs/specs/email-case-loop.md`, in a new session from latest main.
+Start line: `Close docs/specs/email-case-loop.md`, in a new session from latest main, once slice 16 is merged.
 
-Now: branch claude/project-thread-5cpahd, uncommitted none, last `pnpm check` passed, next action merge the PR for the missed bounce, then plan and build slice 16. Open: the maintainer has not confirmed the sender check (spec, Behaviour), the "Go on waiting" button (also after a first email that bounced), the rule for a bounce after an unclear send, or the details of slices 10 to 15, such as skipping `mailer-daemon` and `postmaster` (spec, Decisions). Get the answers before the first real case (slice 16).
+Now: branch claude/project-thread-jmzmrr, uncommitted none, last `pnpm check` passed, the missed bounce is merged (PR 35), next action merge slice 16's PR, then the human setup under App deployment in `docs/setup.md`, then the live checks AC-18, AC-19 and AC-22. Open: the maintainer has not confirmed the sender check (spec, Behaviour), the "Go on waiting" button (also after a first email that bounced), the rule for a bounce after an unclear send, or the details of slices 10 to 16, such as skipping `mailer-daemon` and `postmaster` (spec, Decisions). Get the answers before the first real case.
 
-Slice 16 has only notes (above). Plan it in detail first, and review it as the main session.
+To close the spec: mark slice 16 merged, record the live results in the spec, set it to `implemented`, move the lessons and follow-ups below, and delete this file (`docs/specs/README.md` step 6).
 
 Known and left: a take-over that was refused can't be sent again from the app, the owner writes from their own mailbox; a held email that wasn't picked keeps "Not answered: the case needs you."; the 6-reply limit also counts replies whose send failed, so its text can overstate; `Reply-To` is ignored; an older `unsure` email handled late alerts the owner with the fixed question, but the page keeps the newer email's question open, so only that one can be answered there; if only the alert with a later email's text keeps being refused on a `person` case, the general one is sent about every second hour, and an unclear answer can give both; an accepted alert clears an earlier refused one on the same case; the alert headlines are written in both `recover.ts` and the file that first sends them.
 
-D1's free plan allows 50 queries per run, and the hourly run makes 4 per waiting case, more for one that is due: past about 10 waiting cases, load them in fewer queries. The recovery adds 3, and more for each thing it finds. Check before slice 16's deploy.
+D1's free plan allows 50 queries per run, and the hourly run makes 4 per waiting case, more for one that is due: past about 10 waiting cases, load them in fewer queries. The recovery adds 4, and more for each thing it finds; a `batch()` counts as one, and each alert adds one read. Fine for the first cases; a follow-up before there are 10 at once.
 
 No live sample has a company that wants the owner's own address (AC-23).
 
 Read: the spec, `packages/app/AGENTS.md`, `packages/app/test/helpers.ts`, `packages/app/src/cases/handle-email.ts`, `packages/app/src/cases/store.ts`, `packages/app/src/cases/deliver.ts`, `packages/app/src/cases/follow-up.ts`.
 
-Lessons: Node 26 is required (`.nvmrc`); a cloud container may have an older one: install it with nvm and link `node` and `pnpm` into `~/.local/bin`, so git hooks and subagents find them. Tests are about half of a slice's core lines, and spec and handoff edits count too, so plan source at under 200. Read this whole file before writing tests: "From the spec's last review" adds rules the criteria don't show. `getEmail()` is the first email only; our answers come from `listAnswers()`. Nearly all of `pnpm check`'s time is one file, `review-verdicts.test.ts`; while building, run the app's own tests. The SDK sends the key as a bearer token. A new email kind breaks older tests that count every call: count with `notAlerts()` in `cases.test.ts`. The case page's "Go on waiting" needs the first email's state, so keep that when `getEmail()` changes. Slice 8 was planned at 250 lines and came to 862: count tests at about 300 and split at the plan. Resend's `From` can carry a company's address as the name: only `senderAddress()` reads it. Slices 12 and 13 were planned at 200 source lines and came to 390: `store.ts` alone was 210.
+Lessons: Node 26 is required (`.nvmrc`); a cloud container may have an older one: install it with nvm and link `node` and `pnpm` into `~/.local/bin`, so git hooks and subagents find them. Tests are about half of a slice's core lines, and spec and handoff edits count too, so plan source at under 200. Read this whole file before writing tests: "From the spec's last review" adds rules the criteria don't show. `getEmail()` is the first email only; our answers come from `listAnswers()`. Nearly all of `pnpm check`'s time is one file, `review-verdicts.test.ts`; while building, run the app's own tests. The SDK sends the key as a bearer token. A new email kind breaks older tests that count every call: count with `notAlerts()` in `cases.test.ts`. The case page's "Go on waiting" needs the first email's state, so keep that when `getEmail()` changes. Slice 8 was planned at 250 lines and came to 862: count tests at about 300 and split at the plan. Resend's `From` can carry a company's address as the name: only `senderAddress()` reads it. Slices 12 and 13 were planned at 200 source lines and came to 390: `store.ts` alone was 210. `pnpm check` takes about 100 seconds, nearly all of it `packages/harness`: run it once at the end.

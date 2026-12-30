@@ -3,13 +3,15 @@ import {
   canAnswer,
   canGoOn,
   canMarkPerson,
+  closedResult,
   OWN_ADDRESS,
   ownAddressMessage,
   SILENT,
   type takeOverDraft,
+  timeTaken,
   withAssistantLine,
 } from "./cases/domain.js";
-import type { Case, CaseSummary, Email, Question, Reply } from "./cases/store.js";
+import type { Case, CaseSummary, ClosedCase, Email, Question, Reply } from "./cases/store.js";
 
 const ESCAPES: Record<string, string> = {
   "&": "&amp;",
@@ -56,7 +58,20 @@ export function page(title: string, body: Html, status = 200) {
   return new Response(document.text, { status, headers: HEADERS });
 }
 
-export function homePage(cases: CaseSummary[]) {
+function closedList(closed: ClosedCase[]) {
+  if (!closed.length) return "";
+  const items = closed.map((c) => {
+    const replies = c.replies === 1 ? "1 automatic reply" : `${c.replies} automatic replies`;
+    const time = timeTaken(c.opened_at, c.ended_at);
+    return html`<li>${c.company}: ${closedResult(c.result)} Time taken: ${time}. ${replies}.</li>`;
+  });
+  return html`<h2>Closed cases</h2>
+    <ul>
+      ${items}
+    </ul>`;
+}
+
+export function homePage(cases: CaseSummary[], closed: ClosedCase[]) {
   const items = cases.map(
     (c) => html`<li><a href="/cases/${c.id}">${c.company}</a> (${c.state})</li>`,
   );
@@ -68,7 +83,7 @@ export function homePage(cases: CaseSummary[]) {
   return page(
     "Your cases",
     html`<p><a href="/cases/new">New case</a></p>
-      ${list}`,
+      ${list} ${closedList(closed)}`,
   );
 }
 
@@ -193,6 +208,29 @@ function takeOverForm(c: Case, draft: ReturnType<typeof takeOverDraft>) {
   </form>`;
 }
 
+// Not while the first email is being sent: the close would be refused.
+function closeForm(c: Case, email: Email) {
+  if (email.state === "sending") return "";
+  return html`<h2>Close this case</h2>
+    <form method="post" action="/cases/${c.id}/close">
+      <p>
+        <label
+          ><input type="checkbox" name="confirm" value="yes" required /> Delete this case's emails,
+          facts and addresses</label
+        >
+      </p>
+      <p>
+        This can't be undone, and you won't hear about a later reply. The app keeps the company, the
+        time taken, the result and the number of replies.
+      </p>
+      <p>
+        The email, AI and database services keep their own copies for a time. Alerts stay in your
+        mailbox.
+      </p>
+      <button>Close and delete</button>
+    </form>`;
+}
+
 export function casePage(
   c: Case,
   email: Email,
@@ -224,6 +262,7 @@ export function casePage(
           r,
           answers.filter((a) => a.answers === r.email_id),
         ),
-      )}`,
+      )}
+      ${closeForm(c, email)}`,
   );
 }

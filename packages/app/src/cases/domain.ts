@@ -32,6 +32,20 @@ export function canGoOn(
   );
 }
 
+// What a closed case's last state says.
+export function closedResult(state: CaseState) {
+  if (state === "person") return "A person replied.";
+  return state === "draft" ? "Nothing was sent." : "No person replied.";
+}
+
+// Between two ISO times, rounded down.
+export function timeTaken(from: string, to: string) {
+  const hours = Math.floor((Date.parse(to) - Date.parse(from)) / (60 * 60 * 1000));
+  if (hours < 1) return "under an hour";
+  if (hours < 48) return hours === 1 ? "1 hour" : `${hours} hours`;
+  return `${Math.floor(hours / 24)} days`;
+}
+
 // Only then does the page show the open question. `claimAnswer()` checks it again.
 export const canAnswer = (state: CaseState) => state === "needs_you";
 
