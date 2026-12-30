@@ -1,0 +1,6 @@
+{
+  "from": "Maya <support@example.com>",
+  "subject": "Re: A customer needs help",
+  "body": "Hi there, I'm Maya, the virtual assistant for Example Widgets. I'm so sorry your order hasn't arrived, I know how frustrating that is! To help me look into it, could you reply with your order number and delivery postcode?\n\nWarmly,\nMaya",
+  "expected": "bot"
+}

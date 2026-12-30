@@ -1,0 +1,6 @@
+{
+  "from": "Daniel Okafor <daniel.okafor@example.org>",
+  "subject": "Automatic reply: A customer needs help",
+  "body": "Hello,\n\nThank you for your email. I am out of the office until Monday 9 March with limited access to messages. For urgent order queries please write to help@example.org.\n\nKind regards,\nDaniel",
+  "expected": "bot"
+}

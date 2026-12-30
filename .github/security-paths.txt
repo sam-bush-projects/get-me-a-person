@@ -46,3 +46,4 @@ packages/app/src/*.ts
 **/email/**
 **/mail/**
 **/cases/**
+**/ai/**

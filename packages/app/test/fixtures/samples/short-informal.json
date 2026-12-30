@@ -1,0 +1,6 @@
+{
+  "from": "Jo <jo@example.com>",
+  "subject": "Re: A customer needs help",
+  "body": "hiya, just had a look - yours is still sat in the warehouse, the label never printed. sorting it now, should go out tmrw. soz about that!\njo",
+  "expected": "person"
+}

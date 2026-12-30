@@ -66,6 +66,7 @@ export function testEnv(overrides: Partial<Omit<Env, "DB">> = {}) {
     OWNER_EMAIL: "owner@example.com",
     RESEND_API_KEY: "test-resend-key", // credential-scan: allow
     MAIL_DOMAIN: "mail.example.com",
+    ANTHROPIC_API_KEY: "test-anthropic-key", // credential-scan: allow
     RESEND_WEBHOOK_SECRET: `whsec_${randomBytes(24).toString("base64")}`,
     NOTICE_LIMIT: fakeLimiter(),
     ...overrides,
@@ -95,14 +96,25 @@ export function signIn({
 
 export const SITE = "https://app.example.com";
 
-// Resend stand-in: records every call. Set `answer` to change what it does.
+// A Messages API answer holding `text`.
+export const aiAnswer =
+  (text: string, stop_reason = "end_turn", content: object[] = [{ type: "text", text }]) =>
+  async () =>
+    Response.json({ id: "msg_1", type: "message", role: "assistant", content, stop_reason });
+export const judged = (verdict: string, summary = "A summary.") =>
+  aiAnswer(JSON.stringify({ summary, verdict }));
+
+// Resend and AI stand-in. Set `answer` (email) or `ai` to change what it does.
 export function fakeMail() {
   const mail = {
     calls: [] as { url: string; init: RequestInit }[],
+    aiCalls: [] as { url: string; init: RequestInit }[],
+    ai: judged("bot"),
     answer: async (): Promise<Response> => Response.json({ id: "re_1" }),
     fetch: async (input: string | URL | Request, init: RequestInit = {}) => {
-      mail.calls.push({ url: String(input), init });
-      return mail.answer();
+      const toAi = String(input) === "https://api.anthropic.com/v1/messages";
+      (toAi ? mail.aiCalls : mail.calls).push({ url: String(input), init });
+      return toAi ? mail.ai() : mail.answer();
     },
   };
   return mail;
@@ -190,3 +202,12 @@ export function incoming(app: App, changes: Record<string, unknown> = {}) {
 
 export const receive = (app: App, changes: Record<string, unknown> = {}) =>
   postNotice(app, incoming(app, changes));
+
+const SAMPLES = new URL("./fixtures/samples/", import.meta.url);
+type Sample = Record<"file" | "from" | "subject" | "body" | "expected", string>;
+export const samples = () =>
+  readdirSync(SAMPLES)
+    .filter((file) => file.endsWith(".json"))
+    .map(
+      (file) => ({ file, ...JSON.parse(readFileSync(new URL(file, SAMPLES), "utf8")) }) as Sample,
+    );

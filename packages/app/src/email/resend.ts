@@ -1,4 +1,4 @@
-import type { SendResult } from "../cases/domain.js";
+import { NO_TEXT, type SendResult } from "../cases/domain.js";
 import { htmlToText } from "./text.js";
 
 const API = "https://api.resend.com/emails";
@@ -70,7 +70,7 @@ export async function fetchReceived(send: typeof fetch, apiKey: string, id: stri
       body:
         typeof text === "string" && text.trim()
           ? text
-          : htmlToText(typeof html === "string" ? html : "") || "[This email has no text.]",
+          : htmlToText(typeof html === "string" ? html : "") || NO_TEXT,
       attachments: Array.isArray(attachments) ? attachments.length : 0,
       received_at: new Date(Number.isNaN(time) ? Date.now() : time).toISOString(),
     };

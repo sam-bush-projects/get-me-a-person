@@ -5,13 +5,16 @@ import { handle, type Env } from "./app.js";
 let jwks: JWTVerifyGetKey | undefined;
 
 export default {
-  fetch(request: Request, env: Env) {
+  fetch(request: Request, env: Env, ctx: { waitUntil(promise: Promise<unknown>): void }) {
     // Built on first use: an invalid TEAM_DOMAIN then fails the sign-in check (403).
     const keys: JWTVerifyGetKey = (header, token) => {
       jwks ??= createRemoteJWKSet(new URL(`${env.TEAM_DOMAIN}/cdn-cgi/access/certs`));
       return jwks(header, token);
     };
     // Wrapped: Workers refuse `fetch` called as a method of another object.
-    return handle(request, env, { keys, fetch: (input, init) => fetch(input, init) });
+    const response = handle(request, env, { keys, fetch: (input, init) => fetch(input, init) });
+    // Judging and alerting go on if the caller hangs up.
+    ctx.waitUntil(response);
+    return response;
   },
 };

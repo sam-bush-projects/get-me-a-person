@@ -1,0 +1,6 @@
+{
+  "from": "Example Widgets Support <no-reply@example.com>",
+  "subject": "[Ticket #48213] We have received your request",
+  "body": "Your request (#48213) has been received and is being reviewed by our support staff. A member of the team will be in touch within 3 to 5 business days.\n\nTo add more information, reply above this line.",
+  "expected": "bot"
+}

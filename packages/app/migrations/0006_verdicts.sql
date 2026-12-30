@@ -1,0 +1,2 @@
+ALTER TABLE replies ADD COLUMN verdict TEXT;
+ALTER TABLE replies ADD COLUMN note TEXT;
