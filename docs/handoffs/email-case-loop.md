@@ -152,8 +152,8 @@ Slice 11 is silence only (AC-13, AC-26). Failures (AC-14) and halfway handling m
 - `src/cases/follow-up.ts`: `followUpAll(env, send)`. For each `waiting` case (`listWaiting()`), one after the other: work out the step and do it. An error on one case doesn't stop the next; the first error is thrown at the end, so the run shows as failed. It never logs.
 - `claimFollowUp(db, caseId, email)`: one `INSERT ... SELECT ... ON CONFLICT DO NOTHING RETURNING claimed_at`, only while the case is `waiting`, state `sending`, `follow_up` 1, id `follow-up-<case id>-<since>`: two runs at once make the same id, so one sends. `claimed_at` is null when 50 emails already have one in the last 24 hours. No row: do nothing. Null: record it as `failed` with the reason "The daily limit of emails was reached." and alert, through the same code as a refused send (split `settle()` out of `deliver()`), so the case is `needs_you` with one alert (AC-21, AC-25).
 - The text, in `domain.ts`: `followUpBody(firstBody)`: "I am following up on this email. No person has answered it yet." and then the first email's body as the owner approved it, never the problem from the form: the owner may have edited something out. `deliver()` adds the assistant line. Subject and thread headers come from the last email that passes the sender check, or else `Re: ` and the first subject with no headers. `replySubject()` and `threadHeaders()` are shared with `handle-email.ts`.
-- Who gets it, and who gets an answer: `lastWriter(replies, supportAddress)` in `domain.ts`: the address of the newest reply that passes `isFromCompany()` and whose local part is not no-reply (`no` or `do not`, then `reply`, joined or with `-` or `_`; alone or with a suffix after `+`, `-`, `_` or `.`, any case), else the support address. `answerBot()` uses it over all replies of the case; its sender check stays on the email it answers. `Reply-To` stays ignored.
-- `getEmail()` and the hourly limit in `claimDraft()` also need `follow_up = 0`. `listFollowUps()` returns the others, oldest first by `created_at`. `earlier` for the writer holds them too. The daily limit counts them, the 6-reply limit doesn't. The case page shows each under "Follow-up" after the first email, with its state.
+- Who gets it, and who gets an answer: `lastWriter(replies, supportAddress)` in `domain.ts`: the address of the newest reply that passes `isFromCompany()` and whose local part is not no-reply (`no` or `do not`, then `reply`, joined or with `-`, `_` or `.`; alone, or with more before or after it behind a `+`, `-`, `_` or `.`; any case), else the support address. `answerBot()` uses it over all replies of the case; its sender check stays on the email it answers. `Reply-To` stays ignored.
+- `getEmail()` and the hourly limit in `claimDraft()` also need `follow_up = 0`. `listFollowUps()` returns the others, oldest first by `created_at`. `earlier` for the writer holds them too. The daily limit counts them, the 6-reply limit doesn't. The case page shows each under "Follow-up to <address>", with its time, after the first email, with its state.
 - `worker.ts` gains `scheduled(_controller, env)`, which returns `followUpAll()` with the wrapped `fetch`. `wrangler.jsonc`: `"triggers": { "crons": ["0 * * * *"] }`.
 - Tests: `test/follow-ups.test.ts`, with `vi.useFakeTimers({ toFake: ["Date"] })` and `followUpAll()`; no `now` parameter in the source. `testApp()` signs in on each request, since a sign-in lasts 5 minutes. AC-13: the whole run (nothing just before each time, one email at it, twice at once sends one, stuck with one alert, then nothing more), body, key, thread, page; silent in `draft`, `needs_you`, `person` and `stuck`; "Go on waiting" from `stuck` starts over; one case that throws doesn't stop the next. AC-26: a new address, a subdomain, none, a forged one, a `no-reply` one, for a follow-up and for an answer; a company email restarts the clock but not the count, also out of `stuck`; a receipt after each follow-up still ends `stuck` after two; a forged one changes nothing. AC-7: no follow-up after a person. AC-21: the 50th and 51st, and follow-ups don't use the hourly limit. AC-25: a refused follow-up alerts once. `test/worker.test.ts`: `scheduled` and the cron line. `test/questions.test.ts`, AC-10: two held bot emails, the last one is answered. `test/replies.test.ts`: the 2030 dates become dates relative to now.
 
@@ -173,15 +173,15 @@ Slice 11 is silence only (AC-13, AC-26). Failures (AC-14) and halfway handling m
 | 8   | merged      | claude/project-thread-df8zkc | 25  |
 | 9   | merged      | claude/project-thread-cr5bah | 26  |
 | 10  | merged      | claude/project-thread-17n9mv | 27  |
-| 11  | in progress | claude/project-thread-8mhlqd |     |
+| 11  | in review   | claude/project-thread-8mhlqd |     |
 | 12  | not started |                              |     |
 | 13  | not started |                              |     |
 
 ## Next session
 
-Start line: `Build slice 11 of docs/specs/email-case-loop.md`, in a new session from latest main.
+Start line: `Build slice 12 of docs/specs/email-case-loop.md`, in a new session from latest main.
 
-Now: branch claude/project-thread-8mhlqd, uncommitted none, last `pnpm check` passed, next action open slice 11's PR: it is built on that branch, and its plan went first. Open: the maintainer has not confirmed the sender check (spec, Behaviour), the "Go on waiting" button, or the details of slices 10 and 11 (spec, Decisions). None blocks slices 11 and 12; get the answers before the first real case (slice 13).
+Now: branch claude/project-thread-8mhlqd, uncommitted none, last `pnpm check` passed, next action merge slice 11's PR, then plan and build slice 12. Open: the maintainer has not confirmed the sender check (spec, Behaviour), the "Go on waiting" button, or the details of slices 10 and 11 (spec, Decisions). None blocks slice 12; get the answers before the first real case (slice 13).
 
 Slices 12 and 13 have only a one-line plan. Plan each in detail first, and review it as the main session. For slice 12:
 
@@ -193,8 +193,10 @@ Slices 12 and 13 have only a one-line plan. Plan each in detail first, and revie
 
 Known and left: a held email that wasn't picked keeps "Not answered: the case needs you."; the 6-reply limit also counts replies whose send failed, so its text can overstate; `Reply-To` is ignored.
 
+D1's free plan allows 50 queries per run, and the hourly run makes 4 per waiting case, more for one that is due: past about 10 waiting cases, load them in fewer queries. Check before slice 13's deploy.
+
 Slice 13 also needs a way to `person` from an `unsure` email that a person did write, and must delete `questions`. No live sample has a company that wants the owner's own address (AC-23).
 
-Read: the spec, `packages/app/AGENTS.md`, `packages/app/test/helpers.ts`, `packages/app/src/cases/handle-email.ts`, `packages/app/src/cases/store.ts`, `packages/app/src/cases/deliver.ts`.
+Read: the spec, `packages/app/AGENTS.md`, `packages/app/test/helpers.ts`, `packages/app/src/cases/handle-email.ts`, `packages/app/src/cases/store.ts`, `packages/app/src/cases/deliver.ts`, `packages/app/src/cases/follow-up.ts`.
 
 Lessons: Node 26 is required (`.nvmrc`); a cloud container may have an older one: install it with nvm and link `node` and `pnpm` into `~/.local/bin`, so git hooks and subagents find them. Tests are about half of a slice's core lines, and spec and handoff edits count too, so plan source at under 200. Read this whole file before writing tests: "From the spec's last review" adds rules the criteria don't show. `getEmail()` is the first email only; our answers come from `listAnswers()`. Nearly all of `pnpm check`'s time is one file, `review-verdicts.test.ts`; while building, run the app's own tests. The SDK sends the key as a bearer token. A new email kind breaks older tests that count every call: count with `notAlerts()` in `cases.test.ts`. The case page's "Go on waiting" needs the first email's state, so keep that when `getEmail()` changes. Slice 8 was planned at 250 lines and came to 862: count tests at about 300 and split at the plan. Resend's `From` can carry a company's address as the name: only `senderAddress()` reads it. "Answered below." is stored before the send, so slice 12 must look for emails left in `sending`, not only for a missing outcome.

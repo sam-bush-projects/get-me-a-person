@@ -6,12 +6,14 @@ import { alertOwner } from "../email/alerts.js";
 import { deliver } from "./deliver.js";
 import {
   isFromCompany,
+  lastWriter,
   MAX_REPLIES_PER_CASE,
   NO_TEXT,
   OWN_ADDRESS,
   ownAddressMessage,
-  senderAddress,
+  replySubject,
   STUCK,
+  threadHeaders,
   UNSURE_QUESTION,
 } from "./domain.js";
 import { unknownDetails } from "./reply-check.js";
@@ -54,6 +56,8 @@ export async function handleReply(
     return alert(HAPPENED.unsure, `${note}\n\n${UNSURE_QUESTION}`);
   }
   if (verdict !== "bot") return alert(HAPPENED[verdict], note);
+  // Before answering: only a `waiting` case gets an automatic reply.
+  if (isFromCompany(reply, c.support_address)) await store.resume(env.DB, caseId);
   const why = await answerBot(env, send, origin, c, reply);
   if (why) await alert(NEEDS_YOU, why);
 }
@@ -99,12 +103,16 @@ async function answerBot(
   };
   const answers = await store.listAnswers(env.DB, c.id);
   if (answers.length >= MAX_REPLIES_PER_CASE) return askOwner(STUCK);
-  const before = (await store.listReplies(env.DB, c.id)).filter(
+  const replies = await store.listReplies(env.DB, c.id);
+  const before = replies.filter(
     (r) => r.email_id !== reply.email_id && r.received_at <= reply.received_at,
   );
   const theirs = before.filter((r) => isFromCompany(r, c.support_address));
   const first = await store.getEmail(env.DB, c.id);
-  const ours = [first, ...answers].filter((e) => e.state !== "failed");
+  const followUps = await store.listFollowUps(env.DB, c.id);
+  const ours = [first, ...answers, ...followUps].filter(
+    (e) => e.claimed_at && e.state !== "failed",
+  );
   const earlier = [
     ...theirs.map((r) => ({ from: "company" as const, at: r.received_at, text: r.body })),
     ...ours.map((e) => ({ from: "us" as const, at: e.claimed_at!, text: e.body })),
@@ -121,8 +129,7 @@ async function answerBot(
   });
   if (action === "none") return record("No answer needed.");
   if (action === "failed") return askOwner(`Not answered. ${text}`);
-  const to = senderAddress(reply.from_address);
-  if (!to || !isFromCompany(reply, c.support_address)) {
+  if (!isFromCompany(reply, c.support_address)) {
     return askOwner("Not answered: the app can't tell that this email came from the company.");
   }
   if (action === "ask") {
@@ -136,8 +143,8 @@ async function answerBot(
   }
   const email = {
     id: `reply-${c.id}-${reply.email_id}`,
-    to_address: to,
-    subject: /^re: /i.test(reply.subject) ? reply.subject : `Re: ${reply.subject}`,
+    to_address: lastWriter(replies, c.support_address),
+    subject: replySubject(reply.subject),
     body: text,
   };
   if (!(await store.claimReply(env.DB, c.id, { ...email, answers: reply.email_id }))) {
@@ -150,7 +157,5 @@ async function answerBot(
     return askOwner("Not answered: the daily limit of emails was reached.");
   }
   await record("Answered below.");
-  const last = reply.thread.split(" ").at(-1)!;
-  const headers = last ? { References: reply.thread, "In-Reply-To": last } : undefined;
-  await deliver(env, send, origin, c, email, headers);
+  await deliver(env, send, origin, c, email, threadHeaders(reply.thread));
 }

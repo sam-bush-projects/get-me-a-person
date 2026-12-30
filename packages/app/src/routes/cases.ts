@@ -45,7 +45,7 @@ async function create(request: Request, env: Env) {
   const address = caseAddress(env.MAIL_DOMAIN);
   await store.createCase(
     env.DB,
-    { id, company, support_address, problem, facts, address },
+    { id, company, support_address, problem, facts, address, site: new URL(request.url).origin },
     { id: crypto.randomUUID(), ...firstEmail(problem, facts) },
   );
   return toCase(id);
@@ -105,7 +105,8 @@ export async function caseRoutes(request: Request, env: Env, send: typeof fetch)
     const replies = await store.listReplies(env.DB, found.id);
     const answers = await store.listAnswers(env.DB, found.id);
     const open = (await store.listQuestions(env.DB, found.id)).find((q) => q.answer === null);
-    return casePage(found, email, replies, answers, open);
+    const followUps = await store.listFollowUps(env.DB, found.id);
+    return casePage(found, email, followUps, replies, answers, open);
   }
   if (found && method === "POST" && action === "/approve") {
     return approve(request, env, send, found);

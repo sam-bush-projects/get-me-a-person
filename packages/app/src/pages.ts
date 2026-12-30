@@ -4,6 +4,7 @@ import {
   canGoOn,
   OWN_ADDRESS,
   ownAddressMessage,
+  SILENT,
   withAssistantLine,
 } from "./cases/domain.js";
 import type { Case, CaseSummary, Email, Question, Reply } from "./cases/store.js";
@@ -163,6 +164,7 @@ function questionForm(c: Case, question?: Question) {
 export function casePage(
   c: Case,
   email: Email,
+  followUps: Email[],
   replies: Reply[],
   answers: Email[],
   question?: Question,
@@ -172,10 +174,17 @@ export function casePage(
     html`<p><a href="/">All cases</a></p>
       <p>State: ${c.state}</p>
       ${c.alert_failed ? html`<p>An alert to you may not have arrived. Check this page for news.</p>` : ""}
-      ${questionForm(c, question)} ${goOnButton(c, email)}
+      ${c.state === "stuck" ? html`<p>${SILENT}</p>` : ""} ${questionForm(c, question)}
+      ${goOnButton(c, email)}
       <p>To: ${email.to_address}</p>
       <p>Subject: ${email.subject}</p>
       ${emailView(c.id, email)}
+      ${followUps.map(
+        (e) =>
+          html`<h2>Follow-up to ${e.to_address}</h2>
+            <p>${e.created_at}</p>
+            ${sentView(e)}`,
+      )}
       ${replies.map((r) =>
         replyView(
           c,

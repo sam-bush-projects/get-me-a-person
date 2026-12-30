@@ -11,7 +11,7 @@ export async function alertOwner(
     what: string;
     note: string;
     link: string;
-    // What the alert is about: a company's email, or else our email that was not accepted.
+    // What the alert is about: a company's email, or else a key for our own event.
     reply?: store.NewReply;
     emailId?: string;
     // Set for a second alert about an email: Resend refuses a used key with another text.
