@@ -1,9 +1,8 @@
 import { generateKeyPair } from "jose";
 import { describe, expect, it } from "vitest";
 import { handle } from "../src/app.js";
-import { keys, signIn, testEnv } from "./helpers.js";
+import { FORM, keys, signIn, SITE, testEnv } from "./helpers.js";
 
-const SITE = "https://app.example.com";
 const PATHS = ["/", "/no-such-page"];
 const other = await generateKeyPair("RS256");
 
@@ -12,11 +11,13 @@ function send(
   token: string | undefined,
   { path = "/", method = "GET", origin = undefined as string | undefined } = {},
   deps = { keys },
+  body?: URLSearchParams,
 ) {
   const headers = new Headers();
   if (token) headers.set("Cf-Access-Jwt-Assertion", token);
   if (origin !== undefined) headers.set("Origin", origin);
-  return handle(new Request(SITE + path, { method, headers }), env, deps);
+  const request = new Request(SITE + path, { method, headers, ...(body && { body }) });
+  return handle(request, env, deps);
 }
 
 async function expectRefused(token?: string, env = testEnv(), deps = { keys }) {
@@ -79,6 +80,18 @@ describe("email-case-loop", () => {
       const post = { path, method: "POST", origin: SITE };
       expect((await send(testEnv(), token, post)).status, path).toBe(404);
     }
+  });
+
+  it.each([
+    ["GET", "/cases/new"],
+    ["POST", "/cases"],
+    ["GET", "/cases/c1"],
+  ])("AC-1: %s %s without a sign-in gets 403", async (method, path) => {
+    const env = testEnv();
+    const body = method === "POST" ? new URLSearchParams(FORM) : undefined;
+    const post = { path, method, origin: SITE };
+    expect((await send(env, undefined, post, { keys }, body)).status).toBe(403);
+    expect(env.DB.calls).toBe(0);
   });
 
   it("AC-1: the owner, in any letter case, is served the case list", async () => {
