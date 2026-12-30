@@ -2,6 +2,7 @@ import type { Env } from "../app.js";
 import { deliver } from "../cases/deliver.js";
 import { canGoOn, caseAddress, firstEmail, isPlainAddress } from "../cases/domain.js";
 import { hasForbiddenNumber } from "../cases/facts.js";
+import { answerQuestion } from "../cases/handle-email.js";
 import * as store from "../cases/store.js";
 import { casePage, homePage, html, newCasePage, page } from "../pages.js";
 
@@ -66,6 +67,23 @@ async function approve(request: Request, env: Env, send: typeof fetch, c: store.
   return toCase(c.id);
 }
 
+// Saves the answer to the open question as a fact, then goes on.
+async function answer(request: Request, env: Env, send: typeof fetch, c: store.Case) {
+  const missing = missingSetting(env);
+  if (missing) return missing;
+  const field = await readForm(request);
+  const id = field("question");
+  const text = field("answer");
+  if (!text) return refused("The answer is empty.");
+  if (hasForbiddenNumber(`${c.problem}\n${c.facts}\n${text}`)) return refused(NUMBER);
+  if (await store.claimAnswer(env.DB, c.id, id, text)) {
+    await answerQuestion(env, send, new URL(request.url).origin, c.id, id);
+  } else if (!(await store.listQuestions(env.DB, c.id)).some((q) => q.id === id && q.answer)) {
+    return refused("This question is no longer open. Nothing was saved.", 409);
+  }
+  return toCase(c.id);
+}
+
 // Sends nothing. When it is not allowed, the case page shows why there is no button.
 async function wait(env: Env, c: store.Case) {
   const email = await store.getEmail(env.DB, c.id);
@@ -80,15 +98,20 @@ export async function caseRoutes(request: Request, env: Env, send: typeof fetch)
   if (method === "GET" && path === "/") return homePage(await store.listCases(env.DB));
   if (method === "GET" && path === "/cases/new") return newCasePage();
   if (method === "POST" && path === "/cases") return create(request, env);
-  const [, id, action] = /^\/cases\/([^/]+)(\/approve|\/wait)?$/.exec(path) ?? [];
+  const [, id, action] = /^\/cases\/([^/]+)(\/approve|\/wait|\/answer)?$/.exec(path) ?? [];
   const found = id ? await store.getCase(env.DB, id) : null;
   if (found && method === "GET" && !action) {
     const email = await store.getEmail(env.DB, found.id);
     const replies = await store.listReplies(env.DB, found.id);
-    return casePage(found, email, replies, await store.listAnswers(env.DB, found.id));
+    const answers = await store.listAnswers(env.DB, found.id);
+    const open = (await store.listQuestions(env.DB, found.id)).find((q) => q.answer === null);
+    return casePage(found, email, replies, answers, open);
   }
   if (found && method === "POST" && action === "/approve") {
     return approve(request, env, send, found);
+  }
+  if (found && method === "POST" && action === "/answer") {
+    return answer(request, env, send, found);
   }
   if (found && method === "POST" && action === "/wait") return wait(env, found);
   return page("Not found", html``, 404);

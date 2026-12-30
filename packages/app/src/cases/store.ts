@@ -1,6 +1,12 @@
 // All SQL lives here.
 import type { Db } from "../db.js";
-import { afterSend, afterVerdict, MAX_APPROVALS_PER_HOUR, MAX_SENDS_PER_DAY } from "./domain.js";
+import {
+  afterSend,
+  afterVerdict,
+  MAX_APPROVALS_PER_HOUR,
+  MAX_REPLIES_PER_CASE,
+  MAX_SENDS_PER_DAY,
+} from "./domain.js";
 import type { CaseState, EmailState, SendResult, Verdict } from "./domain.js";
 
 export interface CaseSummary {
@@ -44,6 +50,16 @@ export interface Reply {
 }
 
 export type NewReply = Omit<Reply, "verdict" | "note" | "outcome">;
+
+export interface Question {
+  id: string;
+  email_id: string;
+  question: string;
+  answer: string | null;
+}
+
+// An open question ends when anything else needs the owner, so an answer never hides that.
+const DROP_QUESTION = "DELETE FROM questions WHERE case_id = ? AND answer IS NULL";
 
 export async function listCases(db: Db) {
   const query = "SELECT id, company, state FROM cases ORDER BY created_at DESC";
@@ -107,7 +123,7 @@ export async function claimDraft(db: Db, emailId: string, body: string) {
   return meta.changes === 1;
 }
 
-// One statement, so neither a change of state nor the daily limit can be passed by. True: send it.
+// One statement, so neither a change of state nor a limit can be passed by. True: send it.
 export async function claimReply(
   db: Db,
   caseId: string,
@@ -121,7 +137,8 @@ export async function claimReply(
         (id, case_id, to_address, subject, body, state, created_at, claimed_at, answers)
         SELECT ?, id, ?, ?, ?, 'sending', ?, ?, ? FROM cases
         WHERE id = ? AND state IN ('draft', 'waiting')
-        AND (SELECT COUNT(*) FROM emails WHERE claimed_at > ?) < ?`,
+        AND (SELECT COUNT(*) FROM emails WHERE claimed_at > ?) < ?
+        AND (SELECT COUNT(*) FROM emails WHERE case_id = ? AND answers IS NOT NULL) < ?`,
     )
     .bind(
       email.id,
@@ -134,6 +151,8 @@ export async function claimReply(
       caseId,
       dayAgo,
       MAX_SENDS_PER_DAY,
+      caseId,
+      MAX_REPLIES_PER_CASE,
     )
     .run();
   return meta.changes === 1;
@@ -157,10 +176,57 @@ export async function recordSend(db: Db, caseId: string, emailId: string, result
   ]);
 }
 
-// `needs_you` only, so a `person` is never undone.
+// `needs_you` only, so a `person` is never undone. An open question goes with it.
 export async function goOn(db: Db, caseId: string) {
   const query = "UPDATE cases SET state = 'waiting' WHERE id = ? AND state = 'needs_you'";
-  await db.prepare(query).bind(caseId).run();
+  await db.batch([db.prepare(query).bind(caseId), db.prepare(DROP_QUESTION).bind(caseId)]);
+}
+
+// Replaces the case's open question.
+export async function askQuestion(db: Db, caseId: string, emailId: string, question: string) {
+  const insert = `INSERT INTO questions (id, case_id, email_id, question, created_at)
+    VALUES (?, ?, ?, ?, ?)`;
+  const needsYou = "UPDATE cases SET state = 'needs_you' WHERE id = ? AND state != 'person'";
+  await db.batch([
+    db.prepare(DROP_QUESTION).bind(caseId),
+    db
+      .prepare(insert)
+      .bind(crypto.randomUUID(), caseId, emailId, question, new Date().toISOString()),
+    db.prepare(needsYou).bind(caseId),
+  ]);
+}
+
+export async function listQuestions(db: Db, caseId: string) {
+  const query = "SELECT * FROM questions WHERE case_id = ? ORDER BY created_at";
+  const { results } = await db.prepare(query).bind(caseId).all();
+  return results as Question[];
+}
+
+// True for only one caller: the one that may go on. The email becomes a `bot` one with no outcome.
+export async function claimAnswer(db: Db, caseId: string, questionId: string, answer: string) {
+  const open = "FROM questions WHERE id = ? AND case_id = ? AND answer IS NULL";
+  const waiting = "EXISTS (SELECT 1 FROM cases WHERE id = ? AND state = 'waiting')";
+  const [claimed] = await db.batch([
+    db
+      .prepare(
+        `UPDATE cases SET facts = ltrim(facts || char(10) || ?, char(10)), state = 'waiting'
+          WHERE id = ? AND state = 'needs_you' AND EXISTS (SELECT 1 ${open})`,
+      )
+      .bind(answer, caseId, questionId, caseId),
+    db
+      .prepare(
+        `UPDATE replies SET verdict = 'bot', outcome = NULL
+          WHERE case_id = ? AND email_id = (SELECT email_id ${open}) AND ${waiting}`,
+      )
+      .bind(caseId, questionId, caseId, caseId),
+    db
+      .prepare(
+        `UPDATE questions SET answer = ?
+          WHERE id = ? AND case_id = ? AND answer IS NULL AND ${waiting}`,
+      )
+      .bind(answer, questionId, caseId, caseId),
+  ]);
+  return claimed!.meta.changes === 1;
 }
 
 // `replyId` is null for an alert about a send.
@@ -222,7 +288,7 @@ export async function recordVerdict(
   ];
   if (state) {
     const query = "UPDATE cases SET state = ? WHERE id = ? AND state != 'person'";
-    statements.push(db.prepare(query).bind(state, caseId));
+    statements.push(db.prepare(query).bind(state, caseId), db.prepare(DROP_QUESTION).bind(caseId));
   }
   await db.batch(statements);
 }
@@ -239,7 +305,7 @@ export async function recordOutcome(
   const statements = [db.prepare(query).bind(outcome, caseId, emailId)];
   if (needsOwner) {
     const update = "UPDATE cases SET state = 'needs_you' WHERE id = ? AND state != 'person'";
-    statements.push(db.prepare(update).bind(caseId));
+    statements.push(db.prepare(update).bind(caseId), db.prepare(DROP_QUESTION).bind(caseId));
   }
   await db.batch(statements);
 }

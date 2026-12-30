@@ -101,8 +101,8 @@ export const aiAnswer =
   (text: string, stop_reason = "end_turn", content: object[] = [{ type: "text", text }]) =>
   async () =>
     Response.json({ id: "msg_1", type: "message", role: "assistant", content, stop_reason });
-export const judged = (verdict: string, summary = "A summary.") =>
-  aiAnswer(JSON.stringify({ summary, verdict }));
+export const judged = (verdict: string, summary = "A summary.", own_address = false) =>
+  aiAnswer(JSON.stringify({ summary, verdict, own_address }));
 
 export const written = (action: string, text = "") => aiAnswer(JSON.stringify({ action, text }));
 
@@ -247,6 +247,15 @@ export async function botCase(writer = written("reply", "Please have a person re
 // What went to the company after the first email, and what went to the owner.
 export const replies = (c: CaseApp) => outbox(c).filter((e) => e.key?.startsWith("reply-"));
 export const alerts = (c: CaseApp) => outbox(c).filter((e) => e.key?.startsWith("alert-"));
+
+// The open question's id, from the answer form on the case page.
+export async function questionId(c: CaseApp) {
+  const input = /<input[^>]*name="question"[^>]*>/.exec(await c.view())?.[0];
+  return /value="([^"]+)"/.exec(input ?? "")?.[1] ?? "no-question-form";
+}
+
+export const answer = async (c: CaseApp, text: string, question?: string) =>
+  c.post(`${c.path}/answer`, { question: question ?? (await questionId(c)), answer: text });
 
 type Sample = Record<"file" | "from" | "subject" | "body" | "expected", string>;
 export const samples = (folder = "samples") => {
