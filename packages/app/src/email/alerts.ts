@@ -15,14 +15,14 @@ export async function alertOwner(
     reply?: store.NewReply;
     emailId?: string;
     // Set for a second alert about an email: Resend refuses a used key with another text.
-    questionId?: string;
+    again?: string | undefined;
   },
 ) {
   const { c, reply, what, note, link } = alert;
   const theirs =
     reply &&
     `The company's email:\n\nFrom: ${reply.from_address}\nSubject: ${reply.subject}\n\n${reply.body}`;
-  const again = alert.questionId ? `-${alert.questionId}` : "";
+  const again = alert.again ? `-${alert.again}` : "";
   const result = await sendEmail(send, env.RESEND_API_KEY, {
     id: reply ? `alert-${c.id}-${reply.email_id}${again}` : `alert-${alert.emailId}`,
     from: `alerts@${env.MAIL_DOMAIN}`,

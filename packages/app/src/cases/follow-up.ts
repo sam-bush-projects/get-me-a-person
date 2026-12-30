@@ -7,23 +7,28 @@ import {
   followUpStep,
   isFromCompany,
   lastWriter,
+  LIMIT_REASON,
   replySubject,
   SILENT,
   threadHeaders,
 } from "./domain.js";
 import * as store from "./store.js";
 
-// One case's error does not stop the others. The first is thrown, so the run shows as failed.
-export async function followUpAll(env: Env, send: typeof fetch) {
+// One item's error does not stop the others. The first is thrown, so the run shows as failed.
+export async function runEach<T>(items: T[], work: (item: T) => Promise<unknown>) {
   let failure: { error: unknown } | undefined;
-  for (const c of await store.listWaiting(env.DB)) {
+  for (const item of items) {
     try {
-      await followUp(env, send, c);
+      await work(item);
     } catch (error) {
       failure ??= { error };
     }
   }
   if (failure) throw failure.error;
+}
+
+export async function followUpAll(env: Env, send: typeof fetch) {
+  await runEach(await store.listWaiting(env.DB), (c) => followUp(env, send, c));
 }
 
 async function followUp(env: Env, send: typeof fetch, c: store.Case) {
@@ -62,7 +67,6 @@ async function followUp(env: Env, send: typeof fetch, c: store.Case) {
   if (claim.claimed_at) {
     await deliver(env, send, c.site, c, email, threadHeaders(last?.thread ?? ""));
   } else {
-    const reason = "The daily limit of emails was reached.";
-    await settle(env, send, c.site, c, email.id, { state: "failed", reason });
+    await settle(env, send, c.site, c, email.id, { state: "failed", reason: LIMIT_REASON });
   }
 }

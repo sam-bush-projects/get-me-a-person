@@ -111,12 +111,17 @@ export function followUpStep(now: string, starts: string[], theirs: string[], fo
 export const followUpBody = (firstBody: string) =>
   `I am following up on this email. No person has answered it yet.\n\n${firstBody}`;
 
+// Longer than any handling takes: after this, what is unfinished was stopped.
+export const HALFWAY = 10 * 60 * 1000;
+
 // Why an email of ours did not arrive, by the type of the notice. Never the notice's own text.
 export const BOUNCES: Record<string, string> = {
   "email.bounced": "It bounced: the company's mail server refused it.",
   "email.failed": "The email service could not send it.",
   "email.suppressed": "The email service blocks this address after an earlier bounce or complaint.",
 };
+
+export const LIMIT_REASON = "The daily limit of emails was reached.";
 
 // Caps what two bots answering each other could send.
 export const MAX_SENDS_PER_DAY = 50;
