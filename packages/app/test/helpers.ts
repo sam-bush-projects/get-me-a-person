@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { exportJWK, generateKeyPair, SignJWT, type JWTPayload } from "jose";
-import type { Env } from "../src/app.js";
+import { handle, type Env } from "../src/app.js";
 import type { Db } from "../src/db.js";
 
 const MIGRATIONS = new URL("../migrations/", import.meta.url);
@@ -12,14 +12,18 @@ export function fakeD1() {
   for (const file of readdirSync(MIGRATIONS).sort()) {
     sql.exec(readFileSync(new URL(file, MIGRATIONS), "utf8"));
   }
-  const statement = (query: string, values: SQLInputValue[] = []) => ({
-    bind: (...next: SQLInputValue[]) => statement(query, next),
-    first: async () => sql.prepare(query).get(...values) ?? null,
-    all: async () => ({ results: sql.prepare(query).all(...values) }),
-    run: async () => ({
+  const statement = (query: string, values: SQLInputValue[] = []) => {
+    const write = () => ({
       meta: { changes: Number(sql.prepare(query).run(...values).changes) },
-    }),
-  });
+    });
+    return {
+      bind: (...next: SQLInputValue[]) => statement(query, next),
+      first: async () => sql.prepare(query).get(...values) ?? null,
+      all: async () => ({ results: sql.prepare(query).all(...values) }),
+      run: async () => write(),
+      write,
+    };
+  };
   const db = {
     sql, // for seeding and checking; not counted
     calls: 0,
@@ -27,8 +31,20 @@ export function fakeD1() {
       db.calls++;
       return statement(query);
     },
+    // One transaction, as in D1.
+    async batch(statements: { write(): unknown }[]) {
+      sql.exec("BEGIN");
+      try {
+        const results = statements.map((s) => s.write());
+        sql.exec("COMMIT");
+        return results;
+      } catch (error) {
+        sql.exec("ROLLBACK");
+        throw error;
+      }
+    },
   };
-  return db as typeof db & Db;
+  return db as unknown as typeof db & Db;
 }
 
 export function testEnv(overrides: Partial<Omit<Env, "DB">> = {}) {
@@ -37,6 +53,7 @@ export function testEnv(overrides: Partial<Omit<Env, "DB">> = {}) {
     TEAM_DOMAIN: "https://team.example.com",
     POLICY_AUD: "test-audience",
     OWNER_EMAIL: "owner@example.com",
+    MAIL_DOMAIN: "mail.example.com",
     ...overrides,
   } satisfies Env;
 }
@@ -60,4 +77,44 @@ export function signIn({
   }).setProtectedHeader({ alg: "RS256" });
   if (expires !== null) jwt.setExpirationTime(expires);
   return jwt.sign(key);
+}
+
+export const SITE = "https://app.example.com";
+
+// The app as the signed-in owner uses it: `get` a page, `post` a form.
+export function testApp() {
+  const env = testEnv();
+  const token = signIn();
+  async function send(path: string, fields?: Record<string, string>) {
+    const headers = { "Cf-Access-Jwt-Assertion": await token, Origin: SITE };
+    const body = fields && new URLSearchParams(fields);
+    const init = body ? { method: "POST", headers, body } : { headers };
+    return handle(new Request(SITE + path, init), env, { keys });
+  }
+  const rows = (table: "cases" | "emails") =>
+    env.DB.sql.prepare(`SELECT * FROM ${table}`).all() as Record<string, string>[];
+  return { env, rows, get: (path: string) => send(path), post: send };
+}
+
+export const FORM = {
+  company: "Example Widgets",
+  support_address: "help@example.com",
+  problem: "My order never arrived.",
+  facts: "Order number 1234-5678",
+};
+
+const ENTITIES: Record<string, string> = { lt: "<", gt: ">", quot: '"', "#39": "'", amp: "&" };
+const unescape = (text: string) =>
+  text.replace(/&(lt|gt|quot|#39|amp);/g, (_, name: string) => ENTITIES[name]!);
+
+// A case made through the form. `draft` is the email as the owner's browser shows it.
+export async function newCase(app = testApp(), form = FORM) {
+  const created = await app.post("/cases", form);
+  if (created.status !== 303) throw new Error(`POST /cases answered ${created.status}`);
+  const path = created.headers.get("Location")!;
+  const row = app.rows("cases").find((c) => path === `/cases/${c.id}`)!;
+  const view = async () => (await app.get(path)).text();
+  const box = /<textarea[^>]*>\n?([\s\S]*?)<\/textarea>/;
+  const draft = unescape(box.exec(await view())?.[1] ?? "");
+  return { ...app, id: row.id!, address: row.address!, path, view, draft };
 }

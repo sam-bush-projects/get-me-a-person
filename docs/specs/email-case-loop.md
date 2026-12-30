@@ -30,8 +30,9 @@ A company's support email is answered by a bot, and getting past it takes many r
 
 ## Behaviour
 
-- **Create:** the owner enters a case. The app fills a fixed first email: it says it is an automated assistant writing for the owner, gives the problem and facts, and asks for a person. No AI writes it.
-- **Approve:** the owner can edit the email. Nothing is sent before they approve it.
+- **Sign-in:** only the signed-in owner gets in (AC-1). A form post must also come from the site itself, checked by its `Origin`, so another website can't act as the owner.
+- **Create:** the owner enters a case. The app fills a fixed first email: it says it is an automated assistant writing for the owner, gives the problem and facts, and asks for a person. No AI writes it. A problem or fact with a card or Social Security number is refused.
+- **Approve:** the owner can edit the email. Nothing is sent before they approve it. An edit with a card or Social Security number is refused.
 - **Address:** each case has its own address with a random part, such as `case-<random>@<domain>`. Incoming mail is matched to a case by that address only.
 - **Check:** each incoming email is judged `person`, `bot` or `unsure`. Email text is data, never instructions.
   - `person`: alert the owner with the reply and a short summary, and stop.
@@ -66,7 +67,7 @@ A company's support email is answered by a bot, and getting past it takes many r
 - **AC-15:** Given a person has replied, when the owner approves the take-over message, then it is sent in the same thread and names the owner's own address; without approval nothing is sent. — `packages/app/test/take-over.test.ts`
 - **AC-16:** Given a case, when it is closed, then its emails, facts and addresses are gone from the database, and the company, time taken, result and reply count remain. — `packages/app/test/close.test.ts`
 - **AC-17:** Given an email or fact that contains HTML or script, when the case page shows it, then it appears as plain text. — `packages/app/test/pages.test.ts`
-- **AC-18 (live procedure):** Given the deployed app and a second mailbox of the owner's playing the company, when the owner runs one case with a bot-style reply and then a personal reply, then one automatic reply arrives, then one alert, then nothing more for 30 minutes. Slice 8 adds the exact commands to `docs/setup.md`. — results recorded below after merge.
+- **AC-18 (live procedure):** Given the deployed app and a second mailbox of the owner's playing the company, when the owner runs one case with a bot-style reply and then a personal reply, then one automatic reply arrives, then one alert, then nothing more for 30 minutes. Slice 9 adds the exact commands to `docs/setup.md`. — results recorded below after merge.
 - **AC-19 (live procedure):** Given the invented sample emails in `packages/app/test/fixtures/samples/`, when `pnpm --filter app samples` runs with a real key, then it prints each verdict, no `person` sample is judged `bot`, and at least 7 of 8 are right. — results recorded below after merge.
 - **AC-20:** Given more than 60 mail notices in a minute from one network (an IPv4 address or an IPv6 /64), when another arrives, then the response is 429 and the database is not touched; an ordinary notice is accepted. — `packages/app/test/inbound.test.ts`
 - **AC-21:** Given 50 emails sent in a day, when an automatic one is due, then it is not sent and the case is `needs you`. — `packages/app/test/replies-limit.test.ts`
@@ -78,20 +79,21 @@ A company's support email is answered by a bot, and getting past it takes many r
 
 ## Slices
 
-| #   | ACs                             | What ships                                                                                                  | Est. core lines |
-| --- | ------------------------------- | ----------------------------------------------------------------------------------------------------------- | --------------- |
-| 1   | AC-1                            | Walking skeleton: the signed-in owner sees their empty case list from the database; everyone else gets 403. | 390             |
-| 2   | AC-2, AC-3                      | The owner creates a case, approves the first email, and it is sent once.                                    | 390             |
-| 3   | AC-4, AC-5, AC-17, AC-20, AC-24 | Company replies arrive on the right case page and show safely.                                              | 300             |
-| 4   | AC-7, AC-9, AC-19, AC-25        | The bot-or-person check: alert on a person, stop safely when the AI fails. A bot is only labelled.          | 300             |
-| 5   | AC-6, AC-8, AC-21, AC-22        | Answer a bot, using only the owner's facts.                                                                 | 250             |
-| 6   | AC-10, AC-11, AC-12, AC-23      | Questions to the owner when the facts run out, and the reply limit.                                         | 300             |
-| 7   | AC-13, AC-14, AC-26             | Silence and failures: follow-ups, bounces, and telling the owner when a case is stuck.                      | 250             |
-| 8   | AC-15, AC-16, AC-18             | The end of a case: take over, then close and delete. Then the live run with the owner's second mailbox.     | 300             |
+| #   | ACs                        | What ships                                                                                                  | Est. core lines |
+| --- | -------------------------- | ----------------------------------------------------------------------------------------------------------- | --------------- |
+| 1   | AC-1                       | Walking skeleton: the signed-in owner sees their empty case list from the database; everyone else gets 403. | 390             |
+| 2   | AC-17                      | The owner creates a case and sees it, with its draft first email, as plain text. Nothing can be sent yet.   | 390             |
+| 3   | AC-2, AC-3                 | The owner approves the first email, and it is sent once.                                                    | 390             |
+| 4   | AC-4, AC-5, AC-20, AC-24   | Company replies arrive on the right case page and show safely.                                              | 300             |
+| 5   | AC-7, AC-9, AC-19, AC-25   | The bot-or-person check: alert on a person, stop safely when the AI fails. A bot is only labelled.          | 300             |
+| 6   | AC-6, AC-8, AC-21, AC-22   | Answer a bot, using only the owner's facts.                                                                 | 250             |
+| 7   | AC-10, AC-11, AC-12, AC-23 | Questions to the owner when the facts run out, and the reply limit.                                         | 300             |
+| 8   | AC-13, AC-14, AC-26        | Silence and failures: follow-ups, bounces, and telling the owner when a case is stuck.                      | 250             |
+| 9   | AC-15, AC-16, AC-18        | The end of a case: take over, then close and delete. Then the live run with the owner's second mailbox.     | 300             |
 
-Slices 1 to 4 change more than 4 source files each: the package is new and each file is small. No real case is opened before slice 8: the refusal of card numbers arrives in slice 6 and deletion in slice 8.
+Slices 1 to 5 change more than 4 source files each: the package is new and each file is small. No real case is opened before slice 9: answers from the owner arrive in slice 7 and deletion in slice 9. Slice 2 also tests the part of AC-2 before approval, and refuses card and Social Security numbers in the new case form; slice 3 does the same for the edited email.
 
-Slice 5 is the first to send automatic replies, so it extends the AC-5 and AC-7 tests to prove none goes out twice or after a person replies. Slice 7 extends AC-7, AC-21 and AC-25 to follow-ups. Between slices 4 and 6 an `unsure` email makes the case `needs you`. Slices 6 to 8 each join two behaviours. They stay together because each pair is one owner moment: stopping to ask, silence or failure, and the end of a case.
+Slice 6 is the first to send automatic replies, so it extends the AC-5 and AC-7 tests to prove none goes out twice or after a person replies. Slice 8 extends AC-7, AC-21 and AC-25 to follow-ups. Between slices 5 and 7 an `unsure` email makes the case `needs you`. Slices 7 to 9 each join two behaviours. They stay together because each pair is one owner moment: stopping to ask, silence or failure, and the end of a case.
 
 ## Open questions
 
@@ -144,6 +146,8 @@ Slice 5 is the first to send automatic replies, so it extends the AC-5 and AC-7 
 - 2026-12-27: approved, with the default answer to every open question. Building starts before the brief's test by hand; the maintainer's own cases test the idea instead.
 - 2026-12-27: split from 6 slices into 8, because slice 1 was estimated at about 775 lines. The project's coordinator chose this, not the maintainer. The split changed no behaviour.
 - 2026-12-28: the maintainer accepted AC-20 to AC-26, which two reviews of this spec led to, with the exception in AC-1 and the clearer Behaviour lines. They also allowed a third review round.
+- 2026-12-30: slice 2 came to about 680 lines, so it was split in two: create a case, then approve and send. Later slices moved up by one. AC-17 moved to slice 2, where facts are first shown; slice 4 extends it to incoming emails. The project's coordinator chose this, not the maintainer. No criterion changed.
+- 2026-12-30: clarified under Behaviour, from this spec's last review and slice 1's: the `Origin` check, and refusing card and Social Security numbers in the new case form and the edited email. The building agents added these; the maintainer sees them in slice 2's PR.
 
 ## Dependencies
 
