@@ -11,7 +11,7 @@ evidence-date: 2026-12-28
 
 `pnpm retro:collect` has a start date and no end date, so a retro run on a Monday also counts that Monday's PRs, and the next retro counts them again. #54, #58 and #59 are in both the 2026-W51 and the 2026-W52 data. It also shows `?` for the review rounds of 25 of the 75 PRs in 2026-W52, although 18 of those descriptions say how many rounds ran or that no review ran. The maintainer compares these numbers week to week, so both faults hide whether a lesson worked.
 
-Ported from the template on 2026-12-30, with its criteria unchanged. "This repo", the PR numbers and the counts in this spec are the template's, so AC-5 runs here with `--repo sam-bush-projects/ai-bootstrap` added. get-me-a-person had both faults in 2026-W52: its issue is titled "week of 2026-12-22", and #3 and #4 show `?` though both say "round 2 of 2" (`docs/retros/2026-W52.md`).
+Ported from the template on 2026-12-30, with its criteria unchanged; AC-4 changed later that day, in the template and here (Decisions). "This repo", the PR numbers and the counts in this spec are the template's, so AC-5 runs here with `--repo sam-bush-projects/ai-bootstrap` added. get-me-a-person had both faults in 2026-W52: its issue is titled "week of 2026-12-22", and #3 and #4 show `?` though both say "round 2 of 2" (`docs/retros/2026-W52.md`).
 
 ## Scope
 
@@ -36,8 +36,9 @@ Ported from the template on 2026-12-30, with its criteria unchanged. "This repo"
 - **Weekly run:** `retro.yml` passes the last full Monday to Sunday (UTC), worked out from the calendar and not from 7 days back. GitHub can start the Monday 15:00 UTC job hours late: the run of 2026-12-28 started around midnight UTC, and the issues of six repositories left out Monday 2026-12-21. The issue title names that Monday. `retro` step 1 gives both dates of the week when it runs the collector.
 - **Review rounds** come from the line that starts with `Reviewer (in session):`, after an optional bullet. A comment mark inside inline code opens no comment.
   - `not run` shows `0`, also when the line has a number.
-  - `round <n>` or `<n> rounds` shows `<n>`; with several, the highest.
+  - `round <n>`, `<n> rounds` or `1 round` shows `<n>`; with several, the highest.
   - Anything else, or no such line, shows `?`.
+  - Known gaps, both rare: `round 1 of 2 rounds` shows `2`, because the highest number wins. A comment mark in a fenced code block, or in inline code over several lines, opens a comment.
 
 ## Acceptance criteria
 
@@ -46,7 +47,7 @@ Test files are in `packages/harness/test/`. Fixtures are in `packages/harness/te
 - **AC-1:** Given PRs merged at 23:59 UTC on 2026-12-13 and at 00:00 UTC on 2026-12-14, when the collector runs with `--since 2026-12-07 --until 2026-12-13`, then only the first has a row, the totals count only it, and the heading is `## Retro data: 2026-12-07 to 2026-12-13`; without `--until`, both have rows. Given no PR in the range, then it prints `No PRs merged from 2026-12-07 to 2026-12-13.` and exits 0. — `retro-collect.test.ts`
 - **AC-2:** Given `--until` with no value, `--until 2026-13-40`, or an `--until` before `--since`, then it exits 1 with one stderr line starting `retro-collect:`. — `retro-collect.test.ts`
 - **AC-3:** Given `retro.yml`, when its date lines run with a fixed clock on Monday 2026-12-28, Tuesday 2026-12-29 or Sunday 2027-01-03 (UTC), then each time they give `--since 2026-12-21 --until 2026-12-27`, and the issue title ends with `2026-12-21`; given the `retro` skill, then step 1's collector command has `--until`. — `retro.test.ts`
-- **AC-4:** Given a description with a comment mark in inline code above `Reviewer (in session): pass, round 2 of 2`, then the row shows `2`. Given `pass, 3 rounds`, then `3`; `no blocking findings in round 1 or round 2`, then `2`; `3 rounds, the finding from round 1 is fixed`, then `3`; `not run: only Markdown`, then `0`; a sentence that only mentions the line, a real comment around it, or no line, then `?`. — `retro-collect.test.ts`
+- **AC-4:** Given a description with a comment mark in inline code (single or double backticks) above `Reviewer (in session): pass, round 2 of 2`, then the row shows `2`. Given `pass, 3 rounds`, then `3`; `pass, 1 round`, then `1`; `no blocking findings in round 1 or round 2`, then `2`; `3 rounds, the finding from round 1 is fixed`, then `3`; `not run: only Markdown`, then `0`; a sentence that only mentions the line, a real comment around it, or no line, then `?`. — `retro-collect.test.ts`
 - **AC-5 (live procedure):** After merge, run `pnpm retro:collect --since 2026-12-21 --until 2026-12-27` where `gh` is signed in. Expected: 74 PRs, without #136; #102, #120 and #135 show 2 rounds; #95 shows 4; #110 shows 0. Results recorded below.
 
 ## Slices
@@ -72,6 +73,7 @@ Product-owner decisions, dated.
 - 2026-12-29: approved with the default: a week ends at midnight UTC.
 - 2026-12-29: AC-3 changed after that approval, from 7 days back to the last full calendar week, because of the late runs. The maintainer approved the change the same day.
 - 2026-12-30: ported with every criterion unchanged. Both approvals above were given in the template. The port follows the maintainer's standing instruction, given in the project's settings and not in this repo, to port every change merged into the template.
+- 2026-12-30: the maintainer approved counting `1 round` as `1` for this repo, so the review-rounds rule and AC-4 changed after slice 2 merged. Inline code in double backticks is a bug fix that came with it.
 
 ## Dependencies
 
