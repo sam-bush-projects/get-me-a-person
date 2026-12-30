@@ -88,6 +88,7 @@ describe("email-case-loop", () => {
     ["POST", "/cases"],
     ["GET", "/cases/c1"],
     ["POST", "/cases/c1/approve"],
+    ["POST", "/cases/c1/wait"],
   ])("AC-1: %s %s without a sign-in gets 403", async (method, path) => {
     const env = testEnv();
     const body = method === "POST" ? new URLSearchParams(FORM) : undefined;

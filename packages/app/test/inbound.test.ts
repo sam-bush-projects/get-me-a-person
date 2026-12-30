@@ -206,6 +206,30 @@ describe("email-case-loop", () => {
     expect(await stored({ text: null, html })).toMatch(expected);
   });
 
+  const evil = "href=https://evil.example.net/";
+  const help = /^Help \(https:\/\/example\.com\/help\)$/;
+  it.each<[string, string, RegExp]>([
+    ["in an earlier value", `title="x ${evil}" href="https://example.com/help"`, help],
+    ["in a single-quoted value", `title='x ${evil}' HREF = 'https://example.com/help'`, help],
+    ["in a value, with no link", `title="see ${evil}"`, /^Help$/],
+    ["after an unclosed quote", `title="x ${evil}`, /^Help$/],
+  ])("AC-4: an href= %s is not the link's target", async (_, attributes, expected) => {
+    expect(await stored({ text: null, html: `<a ${attributes}>Help</a>` })).toMatch(expected);
+  });
+
+  it.each(['a="" ', "a ", '"', "'", "href= ", 'a="'])(
+    "AC-4: an <a> tag holding about 1 MB of %j is handled quickly",
+    async (piece) => {
+      const html = `<p>Hello</p><a ${piece.repeat(Math.ceil(1_000_000 / piece.length))}>`;
+      const start = performance.now();
+
+      const body = await stored({ text: null, html });
+
+      expect(performance.now() - start).toBeLessThan(2000);
+      expect(body).toBe("Hello");
+    },
+  );
+
   it.each(["<a ", "<a href='https://example.com/'>", "<style", "<script>", "<!--", "<head>"])(
     "AC-4: about 1 MB of unclosed %j is handled quickly",
     async (piece) => {

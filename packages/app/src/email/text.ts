@@ -5,7 +5,8 @@ const MARKUP =
 const BREAKS =
   /^<\/?(address|article|aside|blockquote|br|caption|center|dd|div|dl|dt|fieldset|figcaption|figure|footer|form|h[1-6]|header|hr|li|main|nav|ol|p|pre|section|table|tr|ul)\b/i;
 const CELL = /^<\/?t[dh]\b/i;
-const LINK = /^<a\s(?:[^>]*?\s)?href\s*=\s*["']?(https?:[^"'\s>]+)/i;
+// One attribute. An unclosed quote runs to the end of the tag.
+const ATTRIBUTE = /([^\s/>][^\s/=>]*)(?:\s*=\s*("[^"]*"?|'[^']*'?|[^\s>]*))?/g;
 // Emails pad their preview line with invisible characters.
 const VISIBLE = /[^\s\p{Cf}\u034f]/u;
 const ENTITIES = new Map(
@@ -41,13 +42,23 @@ function decode(entity: string, name: string) {
   return valid ? String.fromCodePoint(code) : entity;
 }
 
+// The first `href`, as in browsers. Read in turn, so none is found inside another value.
+function linkTarget(tag: string) {
+  for (const [, name, value = ""] of tag.slice("<a".length).matchAll(ATTRIBUTE)) {
+    if (name!.toLowerCase() === "href") {
+      return /^["']?(https?:[^"'\s>]+)/i.exec(value)?.[1] ?? "";
+    }
+  }
+  return "";
+}
+
 export function htmlToText(source: string) {
   let link = "";
   const text = source.replace(/\s+/g, " ").replace(MARKUP, (tag) => {
     if (BREAKS.test(tag)) return "\n";
     if (CELL.test(tag)) return " ";
     // Each <a> sets its own target, so none is inherited from an earlier one.
-    if (/^<a\b/i.test(tag)) link = LINK.exec(tag)?.[1] ?? "";
+    if (/^<a\b/i.test(tag)) link = /^<a[\s/]/i.test(tag) ? linkTarget(tag) : "";
     if (!/^<\/a\b/i.test(tag) || !link) return "";
     const target = ` (${link})`;
     link = "";

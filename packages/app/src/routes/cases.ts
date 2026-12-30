@@ -1,7 +1,8 @@
 import type { Env } from "../app.js";
-import { caseAddress, firstEmail, withAssistantLine } from "../cases/domain.js";
+import { canGoOn, caseAddress, firstEmail, withAssistantLine } from "../cases/domain.js";
 import { hasForbiddenNumber } from "../cases/facts.js";
 import * as store from "../cases/store.js";
+import { alertOwner } from "../email/alerts.js";
 import { sendEmail } from "../email/resend.js";
 import { casePage, homePage, html, newCasePage, page } from "../pages.js";
 
@@ -69,9 +70,26 @@ async function approve(request: Request, env: Env, send: typeof fetch, c: store.
       text: withAssistantLine(body),
     });
     await store.recordSend(env.DB, c.id, email.id, result);
+    if (result.state !== "sent") {
+      await alertOwner(send, env, {
+        c,
+        emailId: email.id,
+        what:
+          result.state === "failed" ? "Your email was not sent." : "Your email may have been sent.",
+        note: result.reason,
+        link: `${new URL(request.url).origin}/cases/${c.id}`,
+      });
+    }
   } else if ((await store.getEmail(env.DB, c.id)).state === "draft") {
     return refused(LIMIT, 429);
   }
+  return toCase(c.id);
+}
+
+// Sends nothing. When it is not allowed, the case page shows why there is no button.
+async function wait(env: Env, c: store.Case) {
+  const email = await store.getEmail(env.DB, c.id);
+  if (canGoOn(c.state, email.state)) await store.goOn(env.DB, c.id);
   return toCase(c.id);
 }
 
@@ -82,12 +100,15 @@ export async function caseRoutes(request: Request, env: Env, send: typeof fetch)
   if (method === "GET" && path === "/") return homePage(await store.listCases(env.DB));
   if (method === "GET" && path === "/cases/new") return newCasePage();
   if (method === "POST" && path === "/cases") return create(request, env);
-  const [, id, action] = /^\/cases\/([^/]+)(\/approve)?$/.exec(path) ?? [];
+  const [, id, action] = /^\/cases\/([^/]+)(\/approve|\/wait)?$/.exec(path) ?? [];
   const found = id ? await store.getCase(env.DB, id) : null;
   if (found && method === "GET" && !action) {
     const email = await store.getEmail(env.DB, found.id);
     return casePage(found, email, await store.listReplies(env.DB, found.id));
   }
-  if (found && method === "POST" && action) return approve(request, env, send, found);
+  if (found && method === "POST" && action === "/approve") {
+    return approve(request, env, send, found);
+  }
+  if (found && method === "POST" && action === "/wait") return wait(env, found);
   return page("Not found", html``, 404);
 }

@@ -7,6 +7,12 @@ const LINE = /automated assistant/gi;
 const sent = (call: { init: RequestInit }) =>
   JSON.parse(call.init.body as string) as Record<string, string>;
 
+// The calls that are not alerts to the owner: every email to the company.
+const notAlerts = (calls: { init: RequestInit }[]) =>
+  calls.filter(
+    ({ init }) => !new Headers(init.headers).get("Idempotency-Key")?.startsWith("alert-"),
+  );
+
 const answers = (status: number) => async () =>
   Response.json({ message: `bad help@example.com: ${FORM.problem}` }, { status });
 const throws = (error: Error) => async () => Promise.reject(error);
@@ -210,7 +216,7 @@ describe("email-case-loop", () => {
 
     expect(response.status).toBe(429);
     expect(await response.text()).toMatch(/<p[ >]/);
-    expect(c.mail.calls).toHaveLength(10);
+    expect(notAlerts(c.mail.calls)).toHaveLength(10);
     expect(c.rows("emails")[0]).toMatchObject({ state: "draft", body: c.draft });
     const claimedAgo = (minutes: number, id: string) =>
       c.env.DB.sql
@@ -244,7 +250,7 @@ describe("email-case-loop", () => {
     expect(email.reason).toBeTruthy();
     expect(email.reason).not.toMatch(/@|never arrived|test-resend-key/);
     const view = await c.view();
-    expect(view).not.toContain("<form");
+    expect(view).not.toContain('/approve"');
     expect(view.replaceAll("&#39;", "'")).toContain(email.reason);
     expect(/may have been sent/i.test(view)).toBe(state === "uncertain");
   });
@@ -260,7 +266,7 @@ describe("email-case-loop", () => {
     expect((await c.approve()).status).toBe(303);
     expect((await c.approve("Other text")).status).toBeLessThan(500);
 
-    expect(c.mail.calls).toHaveLength(1);
+    expect(notAlerts(c.mail.calls)).toHaveLength(1);
     expect(c.rows("emails")).toHaveLength(1);
     expect(c.rows("emails")[0]!.body).not.toContain("Other text");
   });

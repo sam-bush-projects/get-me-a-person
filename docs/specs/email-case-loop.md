@@ -47,6 +47,7 @@ A company's support email is answered by a bot, and getting past it takes many r
 - **Take over:** once a person replies, the owner gets a ready message, with their own address in it, that they can approve and send to the company.
 - **Close:** the app deletes the case's emails, facts and addresses. It keeps the company, time taken, result and number of replies. The email and AI providers keep their own copies for a time; the page says so.
 - **Errors:** if the AI or the email service fails, the app sends nothing further, marks the case `needs you`, shows why and alerts the owner. If the alert itself can't be sent, the case page still shows it.
+- **Going on:** on a case that `needs you` whose first email was or may have been sent, the owner can press "Go on waiting". The case is `waiting` again and nothing is sent.
 - **Secrets:** keys and the owner's address are Worker secrets. None are in the repo or the logs. Logs never hold email text.
 
 ## Acceptance criteria
@@ -154,6 +155,7 @@ Slice 8 is the first to send automatic replies, so it extends the AC-5 and AC-7 
 - 2026-12-30: slice 3's review led to a limit of 10 approved emails an hour, so a script or a stolen sign-in can't send more. The maintainer was told the number and has not confirmed it.
 - 2026-12-30: slice 4 came to 665 lines, so it was split in two: replies arrive (AC-4, AC-5, AC-20), then HTML-only and very long emails and attachments (AC-24). Later slices moved up by one. A building agent chose this, not the maintainer. No criterion changed.
 - 2026-12-30: slice 6 was planned at over 600 lines, so AC-25 became its own slice. Later slices moved up by one. Clarified under Behaviour, from this spec's last review: an email after a person replied also alerts the owner. A building agent chose both, not the maintainer. No criterion changed.
+- 2026-12-30: clarified under Behaviour, from this spec's last review: how the owner goes on from `needs you`. A building agent chose the "Go on waiting" button, not the maintainer. No criterion changed.
 
 ## Dependencies
 
