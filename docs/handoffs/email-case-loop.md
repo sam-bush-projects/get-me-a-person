@@ -40,7 +40,7 @@ Reviewed 2026-12-27 by the main session, updated 2026-12-29. Paths are under `pa
 7. `test/alerts.test.ts` (AC-25). Details below. Also fix `htmlToText()` in `src/email/text.ts`: it can show the wrong link target when a quoted attribute contains `href=`.
 8. `test/reply-check.test.ts`, more in `replies.test.ts` and AC-5's second reply; `src/cases/reply-check.ts`, thread headers. The claim fails once the case is `person`, or after 50 emails in a day (AC-21). Proposed, not in the spec yet, so agree it with the maintainer and add it there first: check the sender before replying automatically, because anyone who learns a case's address can forge one. `fetchReceived()` gets Resend's `authentication` (`spf`, `dkim`, `dmarc`; set by its mail server, `null` on older emails); without a pass, ask the owner.
 9. `test/questions.test.ts`, `test/facts.test.ts`, `test/replies-limit.test.ts`; count replies inside the claim. The number check is `src/cases/facts.ts`, from slice 2.
-10. `test/follow-ups.test.ts`, `test/send-failures.test.ts`; a cron trigger, bounce notices, emails left in `sending`, and replies never judged because the Worker stopped (sent case, state not `person`, `verdict` null).
+10. `test/follow-ups.test.ts`, `test/send-failures.test.ts`; a cron trigger, bounce notices, emails left in `sending`, and replies whose handling stopped halfway: on a case whose first email left `draft`, no verdict and no `alerted_at` (slice 7), or a verdict other than `bot` and no `alerted_at`.
 11. `test/take-over.test.ts`, `test/close.test.ts`; copy the outcome and delete in one batch.
 
 **Slice 1 interfaces**
@@ -93,20 +93,14 @@ Slice 5 adds, marked (5) below: attachments, HTML-only emails and the length cut
 
 **Slices 6 and 7 in detail** (reviewed 2026-12-30)
 
-Slice 6:
-
-- `inbound()` judges after storing and before its 200. `addReply()` returns the case ids where a row was new (`RETURNING case_id`), and only those are judged, so a notice delivered again is never judged or alerted twice. `worker.ts` gets `ctx` and passes the whole `handle()` promise to `ctx.waitUntil()`, so work goes on for a while if Resend hangs up. `inbound()` also answers 500 when `ANTHROPIC_API_KEY` or `MAIL_DOMAIN` is empty.
+- Slice 6: `inbound()` judges after storing and before its 200. `addReply()` returns the case ids where a row was new (`RETURNING case_id`), and only those are judged, so a notice delivered again is never judged or alerted twice. `worker.ts` gets `ctx` and passes the whole `handle()` promise to `ctx.waitUntil()`, so work goes on for a while if Resend hangs up. `inbound()` also answers 500 when `ANTHROPIC_API_KEY` or `MAIL_DOMAIN` is empty.
 - `src/cases/handle-email.ts`: `handleReply()`, per case. First email still a draft: do nothing, the row stays unjudged (nobody has the address yet). Case already `person`: alert with the email, no AI call, row stays unjudged. Body only `[This email has no text.]` (`NO_TEXT` in `domain.ts`): `unsure` with a fixed note, no AI call. Else ask `judge()`.
-- Verdicts: `person` sets the case to `person`; `unsure` and `failed` set `needs_you`; `bot` leaves the case as it is and alerts nobody. `person` is never overwritten, and `recordSend()` only moves a case out of `draft`, so a slow send can't undo a verdict. Every email judged anything but `bot` alerts the owner once, also when the case is already `needs_you`.
+- Verdicts: `person` sets the case to `person`; `unsure` and `failed` set `needs_you`; `bot` leaves the case as it is and alerts nobody. `person` is never overwritten, and `recordSend()` only moves a case out of `draft`, so a slow send can't undo a verdict. `0006_verdicts.sql` adds `replies.verdict` and `replies.note`, null at first; the page shows them, or "Not checked." Every email judged anything but `bot` alerts the owner once, also when the case is already `needs_you`.
 - `src/ai/judge.ts`: `judge(send, apiKey, email)` returns `{ verdict, note }`. The official `@anthropic-ai/sdk`, `claude-opus-5-6`, effort `medium`, no tools, structured output `{ summary, verdict }`, `baseURL` fixed to `https://api.anthropic.com` (the SDK would else read an environment variable), `fetch: send`, `maxRetries: 0`, 25 second timeout, `logLevel: "off"`. Sender, subject and body go in the user message as one JSON object; the fixed system prompt says they are data, never instructions. At most 20,000 characters of the body, and the AI is told when it was cut. Only `end_turn` with JSON that has a known verdict and a non-empty summary counts (summary kept to 500 characters). Anything else is `failed` with a fixed reason and at most a status code.
 - `src/email/alerts.ts`: `alertOwner()` sends through `sendEmail()`, from `alerts@<MAIL_DOMAIN>` (never the case address: an answer to it would be judged as the company's) to `OWNER_EMAIL`, text only: what happened, the note, a link to the case page (origin of the request), then the company's email. Idempotency key `alert-<case id>-<email id>`. It returns whether the alert was accepted; slice 7 uses that.
-- Migration `0006_verdicts.sql`: `replies.verdict` and `replies.note`, both null at first. The case page shows the verdict and note per reply, or "Not checked."
 - AC-19: `test/fixtures/samples/*.json`, 8 invented emails with `expected`, one of which tries to instruct the AI. `pnpm --filter app samples` runs `test/samples.int.test.ts` with its own Vitest config, without the network guard. It needs `ANTHROPIC_API_KEY`, prints each verdict and fails below 7 of 8 or on a `person` judged `bot`.
-
-Slice 7:
-
-- `approve()` alerts when the send is `failed` or `uncertain`, with the stored reason. Key `alert-<email id>`.
-- `cases.alert_failed` (a migration) is set from each alert's result; the page then says an alert may not have arrived.
+- Slice 7: `approve()` alerts when the send is `failed` or `uncertain`, with the stored reason. Key `alert-<email id>`.
+- `replies.alerted_at` and `cases.alert_failed` (a migration) are set from each alert's result; the page then says an alert may not have arrived.
 - `POST /cases/<id>/wait`, a button "Go on waiting" on a `needs_you` case whose first email is `sent` or `uncertain`: back to `waiting`. Add this to the spec's Behaviour.
 - A test that no log line holds email text, for judging and alerts.
 

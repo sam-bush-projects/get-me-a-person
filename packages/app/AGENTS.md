@@ -28,7 +28,7 @@ ANTHROPIC_API_KEY=... pnpm --filter app samples  # real model on test/fixtures/s
 
 ## Specs
 
-- `docs/specs/email-case-loop.md` → `test/access.test.ts`, `test/worker.test.ts` (AC-1); `test/cases.test.ts` (AC-2, AC-3), `test/pages.test.ts` (AC-17), `test/inbound.test.ts` (AC-4, AC-5, AC-20, AC-24), `test/replies.test.ts` (AC-7, AC-9), `test/samples.int.test.ts` (AC-19, live)
+- `docs/specs/email-case-loop.md` → `test/access.test.ts`, `test/worker.test.ts` (AC-1, AC-7); `test/cases.test.ts` (AC-2, AC-3), `test/pages.test.ts` (AC-17), `test/inbound.test.ts` (AC-4, AC-5, AC-20, AC-24), `test/replies.test.ts` (AC-7, AC-9), `test/samples.int.test.ts` (AC-19, live)
 
 ## Gotchas
 
@@ -36,8 +36,7 @@ ANTHROPIC_API_KEY=... pnpm --filter app samples  # real model on test/fixtures/s
 - `POST /webhooks/resend` is the one route before sign-in. Its answers and logs hold no detail.
 - The notice limit is approximate and counted per Cloudflare location.
 - `emails` is outgoing mail, `replies` is incoming.
-- Only a new `replies` row is judged. `person` is never overwritten.
-- Email text goes to the AI as data. Never log or store an SDK error message.
+- Only a new `replies` row is judged, and `person` is never overwritten. Email text goes to the AI as data. Never log or store an SDK error message.
 - `htmlToText()` reads hostile input: keep every pattern linear. Attachments are only counted, never fetched.
 - Send only after `claimDraft()` returns true. Nothing retries a `failed`, `uncertain` or `sending` email.
 - `claimDraft()` also enforces the hourly limit (`MAX_APPROVALS_PER_HOUR`). False with the email still a draft means over it: 429.

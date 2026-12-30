@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { aiAnswer, incoming, judged, newCase, postNotice, receive, SITE } from "./helpers.js";
+import { aiAnswer, incoming, judged, newCase } from "./helpers.js";
+import { postNotice, receive, samples, SITE } from "./helpers.js";
 
 type App = Awaited<ReturnType<typeof newCase>>;
 
@@ -206,5 +207,13 @@ describe("email-case-loop", () => {
     expect(recipients(c)).toEqual(toOwner(c, 1));
     expect(state(c)).toBe("needs_you");
     expect(c.rows("replies")).toMatchObject([{ verdict: "unsure" }]);
+  });
+
+  it("AC-19: the 8 samples are complete", () => {
+    expect(samples()).toHaveLength(8);
+    for (const { file, from, subject, body, expected } of samples()) {
+      expect(from && subject && body, file).toBeTruthy();
+      expect(["person", "bot", "unsure"], file).toContain(expected);
+    }
   });
 });

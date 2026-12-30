@@ -29,7 +29,7 @@ export async function judge(
   email: { from_address: string; subject: string; body: string },
 ): Promise<{ verdict: Verdict; note: string }> {
   const failed = (note: string) => ({ verdict: "failed" as const, note });
-  // Everything the SDK could else take from the environment or log is set here.
+  // Set here so the SDK takes no key or address from the environment, and logs nothing.
   const client = new Anthropic({
     apiKey,
     authToken: null,
@@ -40,8 +40,8 @@ export async function judge(
     logLevel: "off",
   });
   const content = JSON.stringify({
-    from: email.from_address,
-    subject: email.subject,
+    from: email.from_address.slice(0, 500),
+    subject: email.subject.slice(0, 500),
     body: email.body.slice(0, MAX_BODY),
     body_was_cut: email.body.length > MAX_BODY,
   });

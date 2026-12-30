@@ -202,3 +202,12 @@ export function incoming(app: App, changes: Record<string, unknown> = {}) {
 
 export const receive = (app: App, changes: Record<string, unknown> = {}) =>
   postNotice(app, incoming(app, changes));
+
+const SAMPLES = new URL("./fixtures/samples/", import.meta.url);
+type Sample = Record<"file" | "from" | "subject" | "body" | "expected", string>;
+export const samples = () =>
+  readdirSync(SAMPLES)
+    .filter((file) => file.endsWith(".json"))
+    .map(
+      (file) => ({ file, ...JSON.parse(readFileSync(new URL(file, SAMPLES), "utf8")) }) as Sample,
+    );
