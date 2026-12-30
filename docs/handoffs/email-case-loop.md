@@ -240,32 +240,32 @@ It changes more than 4 source files because a case can go while any slow call ru
 
 ## Slices
 
-| #   | State     | Branch                       | PR  |
-| --- | --------- | ---------------------------- | --- |
-| 1   | merged    | feat/app-sign-in             | 9   |
-| 2   | merged    | claude/project-thread-8c03va | 10  |
-| 3   | merged    | claude/project-thread-xhxfys | 12  |
-| 4   | merged    | claude/project-thread-644edy | 16  |
-| 5   | merged    | claude/project-thread-p9cjdj | 19  |
-| 6   | merged    | claude/project-thread-zhtcv9 | 21  |
-| 7   | merged    | claude/project-thread-jgrlsn | 22  |
-| 8   | merged    | claude/project-thread-df8zkc | 25  |
-| 9   | merged    | claude/project-thread-cr5bah | 26  |
-| 10  | merged    | claude/project-thread-17n9mv | 27  |
-| 11  | merged    | claude/project-thread-8mhlqd | 30  |
-| 12  | merged    | claude/project-thread-zhrhbs | 31  |
-| 13  | merged    | claude/project-thread-y85gci | 32  |
-| 14  | merged    | claude/project-thread-p1oe7i | 33  |
-| 15  | merged    | claude/project-thread-5cpahd | 34  |
-| 16  | in review | claude/project-thread-jmzmrr |     |
+| #   | State  | Branch                       | PR  |
+| --- | ------ | ---------------------------- | --- |
+| 1   | merged | feat/app-sign-in             | 9   |
+| 2   | merged | claude/project-thread-8c03va | 10  |
+| 3   | merged | claude/project-thread-xhxfys | 12  |
+| 4   | merged | claude/project-thread-644edy | 16  |
+| 5   | merged | claude/project-thread-p9cjdj | 19  |
+| 6   | merged | claude/project-thread-zhtcv9 | 21  |
+| 7   | merged | claude/project-thread-jgrlsn | 22  |
+| 8   | merged | claude/project-thread-df8zkc | 25  |
+| 9   | merged | claude/project-thread-cr5bah | 26  |
+| 10  | merged | claude/project-thread-17n9mv | 27  |
+| 11  | merged | claude/project-thread-8mhlqd | 30  |
+| 12  | merged | claude/project-thread-zhrhbs | 31  |
+| 13  | merged | claude/project-thread-y85gci | 32  |
+| 14  | merged | claude/project-thread-p1oe7i | 33  |
+| 15  | merged | claude/project-thread-5cpahd | 34  |
+| 16  | merged | claude/project-thread-jmzmrr | 36  |
 
 ## Next session
 
-Start line: `Close docs/specs/email-case-loop.md`, in a new session from latest main, once slice 16 is merged.
+Start line: `Close docs/specs/email-case-loop.md`, in a new session from latest main, once the live checks are done.
 
-Now: branch claude/project-thread-jmzmrr, uncommitted none, last `pnpm check` passed, the missed bounce is merged (PR 35), next action merge slice 16's PR, then the human setup under App deployment in `docs/setup.md`, then the live checks AC-18, AC-19 and AC-22. Open: the maintainer has not confirmed the sender check (spec, Behaviour), the "Go on waiting" button (also after a first email that bounced), the rule for a bounce after an unclear send, or the details of slices 10 to 16, such as skipping `mailer-daemon` and `postmaster` (spec, Decisions). Get the answers before the first real case.
+Now: no branch, uncommitted none, slice 16 is merged (PR 36), next action the human setup under App deployment in `docs/setup.md`, then the live checks AC-18, AC-19 and AC-22. The maintainer confirmed the open choices on 2026-12-30 (spec, last Decisions line, which also names the small details they were not shown).
 
-To close the spec: mark slice 16 merged, record the live results in the spec, set it to `implemented`, move the lessons and follow-ups below, and delete this file (`docs/specs/README.md` step 6).
+To close the spec: record the live results in the spec, set it to `implemented`, move the lessons and follow-ups below, and delete this file (`docs/specs/README.md` step 6).
 
 Known and left: a take-over that was refused can't be sent again from the app, the owner writes from their own mailbox; a held email that wasn't picked keeps "Not answered: the case needs you."; the 6-reply limit also counts replies whose send failed, so its text can overstate; `Reply-To` is ignored; an older `unsure` email handled late alerts the owner with the fixed question, but the page keeps the newer email's question open, so only that one can be answered there; if only the alert with a later email's text keeps being refused on a `person` case, the general one is sent about every second hour, and an unclear answer can give both; an accepted alert clears an earlier refused one on the same case; the alert headlines are written in both `recover.ts` and the file that first sends them.
 
