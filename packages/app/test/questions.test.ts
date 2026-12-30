@@ -125,6 +125,24 @@ describe("email-case-loop", () => {
     expect(await c.view()).not.toContain(id);
   });
 
+  it("AC-10: the answer goes to the bot email that came last, not to the one that asked", async () => {
+    const c = await askedCase();
+    const later = { from: "Kim <kim@example.com>", text: "LATER", created_at: "2026-02-02" };
+    await receive(c, { id: "in_2", ...later });
+    expect([replies(c), alerts(c).length]).toEqual([[], 1]);
+
+    await answer(c, "ZZ9 9ZZ");
+
+    expect(replies(c).map((r) => [r.key, r.message.to])).toEqual([
+      [`reply-${c.id}-in_2`, ["kim@example.com"]],
+    ]);
+    expect(writerInput(c).email.body).toBe("LATER");
+    expect(c.rows("replies").map((r) => r.outcome)).toEqual([
+      "Answered with a later email.",
+      "Answered below.",
+    ]);
+  });
+
   it("AC-10: an empty answer gets 400 and the question stays open", async () => {
     const c = await askedCase();
     const id = await questionId(c);

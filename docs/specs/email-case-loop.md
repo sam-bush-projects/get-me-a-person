@@ -161,7 +161,7 @@ Slice 8 also tests the parts of AC-6 and AC-9 that send nothing: a receipt, the 
 - 2026-12-30: the sender check under Behaviour, because anyone who learns a case's address could forge an email. The project's coordinator chose it, not the maintainer, who has not confirmed it. The rule is one function, `isFromCompany()`, so it is easy to change. A company that answers from another domain, such as its help desk's, makes the case `needs you`. No criterion changed.
 - 2026-12-30: slice 8 came to 862 lines, so it was split in two: write and check the answer, then send it. Later slices moved up by one. A building agent chose this, not the maintainer. No criterion changed.
 - 2026-12-30: clarified under Behaviour, in slice 9: the sender check also accepts a subdomain of the support address's domain, and its parent. Slice 8 already worked this way; slice 9 is the first to send because of it. It is part of the coordinator's choice above, so the maintainer has not confirmed it either. The project's coordinator decided it doesn't block slice 9. No real case is opened before slice 12.
-- 2026-12-30: slice 10's details, from a building agent, not the maintainer: an answer makes the app answer the email it asked about, "Go on waiting" drops the open question, and the message for the owner's own address is fixed text, sent to the support address. No criterion changed.
+- 2026-12-30: slice 10's details, from a building agent, not the maintainer: an answer makes the app answer the email it asked about, or the last bot email that waited behind the question, "Go on waiting" drops the open question, and the message for the owner's own address is fixed text, sent to the support address. No criterion changed.
 
 ## Dependencies
 
