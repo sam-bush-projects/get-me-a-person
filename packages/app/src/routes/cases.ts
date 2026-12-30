@@ -85,7 +85,8 @@ export async function caseRoutes(request: Request, env: Env, send: typeof fetch)
   const [, id, action] = /^\/cases\/([^/]+)(\/approve)?$/.exec(path) ?? [];
   const found = id ? await store.getCase(env.DB, id) : null;
   if (found && method === "GET" && !action) {
-    return casePage(found, await store.getEmail(env.DB, found.id));
+    const email = await store.getEmail(env.DB, found.id);
+    return casePage(found, email, await store.listReplies(env.DB, found.id));
   }
   if (found && method === "POST" && action) return approve(request, env, send, found);
   return page("Not found", html``, 404);

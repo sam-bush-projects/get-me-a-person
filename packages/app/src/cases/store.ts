@@ -25,6 +25,14 @@ export interface Email {
   reason: string | null;
 }
 
+export interface Reply {
+  email_id: string;
+  from_address: string;
+  subject: string;
+  body: string;
+  received_at: string;
+}
+
 export async function listCases(db: Db) {
   const query = "SELECT id, company, state FROM cases ORDER BY created_at DESC";
   const { results } = await db.prepare(query).all();
@@ -58,7 +66,7 @@ export async function getCase(db: Db, id: string) {
   return (await db.prepare("SELECT * FROM cases WHERE id = ?").bind(id).first()) as Case | null;
 }
 
-// A case has one email until replies arrive.
+// Outgoing only, one per case so far. What companies send is in `replies`.
 export async function getEmail(db: Db, caseId: string) {
   const query = "SELECT * FROM emails WHERE case_id = ?";
   return (await db.prepare(query).bind(caseId).first()) as Email;
@@ -90,4 +98,30 @@ export async function recordSend(db: Db, caseId: string, emailId: string, result
       .bind(state.email, reason, providerId, emailId),
     db.prepare("UPDATE cases SET state = ? WHERE id = ?").bind(state.case, caseId),
   ]);
+}
+
+export async function findCases(db: Db, addresses: string[]) {
+  const query = `SELECT id FROM cases
+    WHERE lower(address) IN (SELECT lower(value) FROM json_each(?))`;
+  const { results } = await db.prepare(query).bind(JSON.stringify(addresses)).all();
+  return (results as { id: string }[]).map((c) => c.id);
+}
+
+// One copy per case: a notice can be delivered again.
+export async function addReply(db: Db, caseIds: string[], r: Reply) {
+  await db
+    .prepare(
+      `INSERT INTO replies
+        (case_id, email_id, from_address, subject, body, received_at)
+        SELECT value, ?, ?, ?, ?, ? FROM json_each(?) WHERE true
+        ON CONFLICT DO NOTHING`,
+    )
+    .bind(r.email_id, r.from_address, r.subject, r.body, r.received_at, JSON.stringify(caseIds))
+    .run();
+}
+
+export async function listReplies(db: Db, caseId: string) {
+  const query = "SELECT * FROM replies WHERE case_id = ? ORDER BY received_at";
+  const { results } = await db.prepare(query).bind(caseId).all();
+  return results as Reply[];
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { FORM, newCase, testApp } from "./helpers.js";
+import { FORM, newCase, receive, testApp } from "./helpers.js";
 
 describe("email-case-loop", () => {
   it("AC-17: HTML and script in a case show as plain text on every page", async () => {
@@ -13,5 +13,17 @@ describe("email-case-loop", () => {
     }
     // Read back as the browser would, the draft is exactly what was typed.
     expect(c.draft.split(attack)).toHaveLength(3);
+  });
+
+  it("AC-17: HTML in a reply's sender, subject and body shows as plain text", async () => {
+    const attack = `</textarea><script>alert("1")</script><b title='x'>`;
+    const c = await newCase();
+    const fields = { from: `${attack} <robin@example.org>`, subject: attack };
+
+    expect((await receive(c, { ...fields, text: attack })).status).toBe(200);
+
+    const view = await c.view();
+    expect(view).not.toMatch(/<script|<b /);
+    expect(view.split("&lt;script&gt;alert(&quot;1&quot;)&lt;/script&gt;")).toHaveLength(4);
   });
 });
