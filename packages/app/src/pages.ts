@@ -1,5 +1,17 @@
-import { ASSISTANT_LINE, canGoOn, withAssistantLine } from "./cases/domain.js";
-import type { Case, CaseSummary, Email, Reply } from "./cases/store.js";
+import {
+  ASSISTANT_LINE,
+  canAnswer,
+  canGoOn,
+  canMarkPerson,
+  closedResult,
+  OWN_ADDRESS,
+  ownAddressMessage,
+  SILENT,
+  type takeOverDraft,
+  timeTaken,
+  withAssistantLine,
+} from "./cases/domain.js";
+import type { Case, CaseSummary, ClosedCase, Email, Question, Reply } from "./cases/store.js";
 
 const ESCAPES: Record<string, string> = {
   "&": "&amp;",
@@ -46,7 +58,20 @@ export function page(title: string, body: Html, status = 200) {
   return new Response(document.text, { status, headers: HEADERS });
 }
 
-export function homePage(cases: CaseSummary[]) {
+function closedList(closed: ClosedCase[]) {
+  if (!closed.length) return "";
+  const items = closed.map((c) => {
+    const replies = c.replies === 1 ? "1 automatic reply" : `${c.replies} automatic replies`;
+    const time = timeTaken(c.opened_at, c.ended_at);
+    return html`<li>${c.company}: ${closedResult(c.result)} Time taken: ${time}. ${replies}.</li>`;
+  });
+  return html`<h2>Closed cases</h2>
+    <ul>
+      ${items}
+    </ul>`;
+}
+
+export function homePage(cases: CaseSummary[], closed: ClosedCase[]) {
   const items = cases.map(
     (c) => html`<li><a href="/cases/${c.id}">${c.company}</a> (${c.state})</li>`,
   );
@@ -58,7 +83,7 @@ export function homePage(cases: CaseSummary[]) {
   return page(
     "Your cases",
     html`<p><a href="/cases/new">New case</a></p>
-      ${list}`,
+      ${list} ${closedList(closed)}`,
   );
 }
 
@@ -98,11 +123,16 @@ const STATUS = {
 const box = (text: string, attributes: Html) => html`<textarea ${attributes} rows="15" cols="40">
 ${text}</textarea>`;
 
+// An email that was approved or claimed: its state and the text as sent.
+function sentView(email: Email) {
+  const bounced = email.state === "failed" && email.provider_id;
+  const status = bounced ? "Not delivered." : STATUS[email.state as keyof typeof STATUS];
+  return html`<p>${status} ${email.reason ?? ""}</p>
+    <p>${box(withAssistantLine(email.body), html`readonly`)}</p>`;
+}
+
 function emailView(caseId: string, email: Email) {
-  if (email.state !== "draft") {
-    return html`<p>${STATUS[email.state]} ${email.reason ?? ""}</p>
-      <p>${box(withAssistantLine(email.body), html`readonly`)}</p>`;
-  }
+  if (email.state !== "draft") return sentView(email);
   return html`<p>Nothing is sent until you approve. The email starts with:</p>
     <p>${ASSISTANT_LINE}</p>
     <form method="post" action="/cases/${caseId}/approve">
@@ -118,31 +148,121 @@ function attachmentNote(count: number) {
     : html`<p>This email had ${count} attachments. They are not stored.</p>`;
 }
 
-function replyView(reply: Reply) {
+function personButton(c: Case, reply: Reply) {
+  if (!canMarkPerson(c.state, reply.verdict)) return "";
+  return html`<form method="post" action="/cases/${c.id}/person">
+    <input type="hidden" name="email" value="${reply.email_id}" />
+    <button>A person wrote this</button>
+  </form>`;
+}
+
+function answerView(answer: Email) {
+  if (!answer.take_over) return sentView(answer);
+  return html`<h3>Your message to ${answer.to_address}</h3>
+    ${sentView(answer)}
+    ${answer.state === "failed" ? html`<p>The app won't send it again. Write to them from your own mailbox.</p>` : ""}`;
+}
+
+function replyView(c: Case, reply: Reply, answers: Email[]) {
   return html`<h2>From ${reply.from_address}</h2>
     <p>${reply.received_at}</p>
     <p>Subject: ${reply.subject}</p>
     <p>${reply.verdict ? `Checked: ${reply.verdict}. ${reply.note}` : "Not checked."}</p>
     <p>${box(reply.body, html`readonly`)}</p>
-    ${attachmentNote(reply.attachments)}`;
+    ${attachmentNote(reply.attachments)}
+    <p>${reply.outcome ?? ""}</p>
+    ${reply.outcome === OWN_ADDRESS ? box(ownAddressMessage(c), html`readonly`) : ""}
+    ${answers.map(answerView)} ${personButton(c, reply)}`;
 }
 
 function goOnButton(c: Case, email: Email) {
-  if (!canGoOn(c.state, email.state)) return "";
+  if (!canGoOn(c.state, email)) return "";
   return html`<form method="post" action="/cases/${c.id}/wait">
     <button>Go on waiting</button>
   </form>`;
 }
 
-export function casePage(c: Case, email: Email, replies: Reply[]) {
+function questionForm(c: Case, question?: Question) {
+  if (!question || !canAnswer(c.state)) return "";
+  return html`<form method="post" action="/cases/${c.id}/answer">
+    <p>${question.question}</p>
+    <p>Never enter a password.</p>
+    <input type="hidden" name="question" value="${question.id}" />
+    <p>
+      <label>Your answer <input name="answer" required /></label>
+    </p>
+    <button>Answer</button>
+  </form>`;
+}
+
+function takeOverForm(c: Case, draft: ReturnType<typeof takeOverDraft>) {
+  if (!draft) return "";
+  return html`<form method="post" action="/cases/${c.id}/take-over">
+    <p>A person replied. This message shows the company your own email address.</p>
+    <p>To: ${draft.to_address}</p>
+    <p>Subject: ${draft.subject}</p>
+    <p>${ASSISTANT_LINE}</p>
+    <input type="hidden" name="to" value="${draft.to_address}" />
+    <p>${box(draft.body, html`name="body"`)}</p>
+    <button>Approve and send</button>
+  </form>`;
+}
+
+// Not while the first email is being sent: the close would be refused.
+function closeForm(c: Case, email: Email) {
+  if (email.state === "sending") return "";
+  return html`<h2>Close this case</h2>
+    <form method="post" action="/cases/${c.id}/close">
+      <p>
+        <label
+          ><input type="checkbox" name="confirm" value="yes" required /> Delete this case's emails,
+          facts and addresses</label
+        >
+      </p>
+      <p>
+        This can't be undone, and you won't hear about a later reply. The app keeps the company, the
+        time taken, the result and the number of replies.
+      </p>
+      <p>
+        The email, AI and database services keep their own copies for a time. Alerts stay in your
+        mailbox.
+      </p>
+      <button>Close and delete</button>
+    </form>`;
+}
+
+export function casePage(
+  c: Case,
+  email: Email,
+  followUps: Email[],
+  replies: Reply[],
+  answers: Email[],
+  question: Question | undefined,
+  takeOver: ReturnType<typeof takeOverDraft>,
+) {
   return page(
     c.company,
     html`<p><a href="/">All cases</a></p>
       <p>State: ${c.state}</p>
       ${c.alert_failed ? html`<p>An alert to you may not have arrived. Check this page for news.</p>` : ""}
-      ${goOnButton(c, email)}
+      ${c.state === "stuck" ? html`<p>${SILENT}</p>` : ""} ${questionForm(c, question)}
+      ${takeOverForm(c, takeOver)} ${goOnButton(c, email)}
       <p>To: ${email.to_address}</p>
       <p>Subject: ${email.subject}</p>
-      ${emailView(c.id, email)} ${replies.map(replyView)}`,
+      ${emailView(c.id, email)}
+      ${followUps.map(
+        (e) =>
+          html`<h2>Follow-up to ${e.to_address}</h2>
+            <p>${e.created_at}</p>
+            ${sentView(e)}`,
+      )}
+      ${replies.map((r) =>
+        replyView(
+          c,
+          r,
+          answers.filter((a) => a.answers === r.email_id),
+        ),
+      )}
+      ${closeForm(c, email)}`,
   );
 }

@@ -2,7 +2,9 @@ import { createHmac, randomBytes } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { exportJWK, generateKeyPair, SignJWT, type JWTPayload } from "jose";
+import { vi } from "vitest";
 import { handle, type Env } from "../src/app.js";
+import { followUpAll } from "../src/cases/follow-up.js";
 import type { Db } from "../src/db.js";
 
 const MIGRATIONS = new URL("../migrations/", import.meta.url);
@@ -101,20 +103,28 @@ export const aiAnswer =
   (text: string, stop_reason = "end_turn", content: object[] = [{ type: "text", text }]) =>
   async () =>
     Response.json({ id: "msg_1", type: "message", role: "assistant", content, stop_reason });
-export const judged = (verdict: string, summary = "A summary.") =>
-  aiAnswer(JSON.stringify({ summary, verdict }));
+export const judged = (verdict: string, summary = "A summary.", own_address = false) =>
+  aiAnswer(JSON.stringify({ summary, verdict, own_address }));
 
-// Resend and AI stand-in. Set `answer` (email) or `ai` to change what it does.
+export const written = (action: string, text = "") => aiAnswer(JSON.stringify({ action, text }));
+
+// Resend and AI stand-in. Set `answer` (email), `ai` (judge) or `writer` (reply) to change it.
 export function fakeMail() {
   const mail = {
     calls: [] as { url: string; init: RequestInit }[],
     aiCalls: [] as { url: string; init: RequestInit }[],
+    writerCalls: [] as { url: string; init: RequestInit }[],
     ai: judged("bot"),
+    writer: written("none"),
     answer: async (): Promise<Response> => Response.json({ id: "re_1" }),
     fetch: async (input: string | URL | Request, init: RequestInit = {}) => {
       const toAi = String(input) === "https://api.anthropic.com/v1/messages";
-      (toAi ? mail.aiCalls : mail.calls).push({ url: String(input), init });
-      return toAi ? mail.ai() : mail.answer();
+      // The two AI calls differ by the answer they ask for: only the writer's has `action`.
+      const toWriter =
+        toAi && "action" in JSON.parse(init.body as string).output_config.format.schema.properties;
+      const calls = toWriter ? mail.writerCalls : toAi ? mail.aiCalls : mail.calls;
+      calls.push({ url: String(input), init });
+      return toWriter ? mail.writer() : toAi ? mail.ai() : mail.answer();
     },
   };
   return mail;
@@ -124,9 +134,9 @@ export function fakeMail() {
 export function testApp() {
   const env = testEnv();
   const mail = fakeMail();
-  const token = signIn();
   async function send(path: string, fields?: Record<string, string>) {
-    const headers = { "Cf-Access-Jwt-Assertion": await token, Origin: SITE };
+    // Signed in anew each time: a sign-in lasts 5 minutes, and some tests move the clock.
+    const headers = { "Cf-Access-Jwt-Assertion": await signIn(), Origin: SITE };
     const body = fields && new URLSearchParams(fields);
     const init = body ? { method: "POST", headers, body } : { headers };
     return handle(new Request(SITE + path, init), env, { keys, fetch: mail.fetch });
@@ -144,7 +154,7 @@ export const FORM = {
 };
 
 const ENTITIES: Record<string, string> = { lt: "<", gt: ">", quot: '"', "#39": "'", amp: "&" };
-const unescape = (text: string) =>
+export const unescape = (text: string) =>
   text.replace(/&(lt|gt|quot|#39|amp);/g, (_, name: string) => ENTITIES[name]!);
 
 // A case made through the form. `draft` is the email as the owner's browser shows it.
@@ -212,6 +222,9 @@ export function incoming(app: App, changes: Record<string, unknown> = {}) {
     text: "We are looking into it." as string | null,
     html: null as string | null,
     created_at: "2026-02-01T10:00:00.000Z",
+    message_id: "<in-1@example.org>",
+    headers: {} as Record<string, string>,
+    authentication: { spf: "pass", dkim: "pass", dmarc: "pass" },
     ...changes,
   };
   app.mail.answer = async () => Response.json(email);
@@ -222,11 +235,78 @@ export function incoming(app: App, changes: Record<string, unknown> = {}) {
 export const receive = (app: App, changes: Record<string, unknown> = {}) =>
   postNotice(app, incoming(app, changes));
 
-const SAMPLES = new URL("./fixtures/samples/", import.meta.url);
+// A sender that passes the sender check for FORM's support address.
+export const COMPANY = "Robin <robin@example.com>";
+
+// A sent case whose company then wrote, judged `bot`, with the writer answering `writer`.
+export async function botCase(writer = written("reply", "Please have a person reply."), mail = {}) {
+  const c = await sentCase();
+  c.mail.writer = writer;
+  await receive(c, { from: COMPANY, ...mail });
+  return c;
+}
+
+// What went to the company after the first email, and what went to the owner.
+export const replies = (c: CaseApp) => outbox(c).filter((e) => e.key?.startsWith("reply-"));
+export const alerts = (c: CaseApp) => outbox(c).filter((e) => e.key?.startsWith("alert-"));
+
+// The open question's id, from the answer form on the case page.
+export async function questionId(c: CaseApp) {
+  const input = /<input[^>]*name="question"[^>]*>/.exec(await c.view())?.[0];
+  return /value="([^"]+)"/.exec(input ?? "")?.[1] ?? "no-question-form";
+}
+
+export const answer = async (c: CaseApp, text: string, question?: string) =>
+  c.post(`${c.path}/answer`, { question: question ?? (await questionId(c)), answer: text });
+
 type Sample = Record<"file" | "from" | "subject" | "body" | "expected", string>;
-export const samples = () =>
-  readdirSync(SAMPLES)
+export const samples = (folder = "samples") => {
+  const url = new URL(`./fixtures/${folder}/`, import.meta.url);
+  return readdirSync(url)
     .filter((file) => file.endsWith(".json"))
-    .map(
-      (file) => ({ file, ...JSON.parse(readFileSync(new URL(file, SAMPLES), "utf8")) }) as Sample,
-    );
+    .map((file) => ({ file, ...JSON.parse(readFileSync(new URL(file, url), "utf8")) }) as Sample);
+};
+
+export const later = (minutes: number) => void vi.setSystemTime(Date.now() + minutes * 60_000);
+
+// A case about to send that kind of email: `send()` makes the app send it.
+export async function aboutToSend(kind: "first" | "answer" | "follow-up") {
+  if (kind === "first") {
+    const c = await newCase();
+    return { c, send: (): Promise<unknown> => c.approve() };
+  }
+  const c = await sentCase();
+  if (kind === "answer") {
+    c.mail.writer = written("reply", "Please have a person reply.");
+    return { c, send: (): Promise<unknown> => receive(c, { from: COMPANY }) };
+  }
+  c.mail.answer = async () => Response.json({ id: "re_2" });
+  const send = (): Promise<unknown> => {
+    later(24 * 60);
+    return followUpAll(c.env, c.mail.fetch);
+  };
+  return { c, send };
+}
+
+// A stop: the database fails at that write, until the returned function is called.
+export function stopAt(app: App, event: string) {
+  app.env.DB.sql.exec(`CREATE TRIGGER stop BEFORE ${event} BEGIN SELECT RAISE(ABORT, 'stop'); END`);
+  return () => app.env.DB.sql.exec("DROP TRIGGER stop");
+}
+
+// Recording a send sets this column. So does a bounce.
+export const RECORD_SEND = "UPDATE OF provider_id ON emails";
+
+// A notice that an email of ours did not arrive, with text the app must never repeat.
+export const failureNotice = (
+  app: App,
+  type: string,
+  email_id: string,
+  from = app.address,
+  headers?: Record<string, string>,
+  to = "help@example.com",
+) => {
+  const detail = { message: "NOTICE-TEXT", reason: "NOTICE-TEXT" };
+  const data = { email_id, from, to: [to], bounce: detail, failed: detail };
+  return postNotice(app, JSON.stringify({ type, data: { ...data, suppressed: detail } }), headers);
+};
