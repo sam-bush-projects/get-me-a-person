@@ -1,4 +1,5 @@
 import type { SendResult } from "../cases/domain.js";
+import { htmlToText } from "./text.js";
 
 const API = "https://api.resend.com/emails";
 
@@ -55,18 +56,22 @@ export async function sendEmail(
 // The notice has no body. Null on any failure or unusable answer, so the notice comes again.
 export async function fetchReceived(send: typeof fetch, apiKey: string, id: string) {
   try {
-    const url = `${API}/receiving/${encodeURIComponent(id)}`;
+    const url = `${API}/receiving/${encodeURIComponent(id)}?html_format=cid`;
     const signal = AbortSignal.timeout(10_000);
     const response = await send(url, { headers: auth(apiKey), signal });
     if (!response.ok) return null;
     const answer = (await response.json()) as Record<string, unknown> | null;
-    const { from, subject, text, created_at } = answer ?? {};
+    const { from, subject, text, html, attachments, created_at } = answer ?? {};
     if (typeof from !== "string") return null;
     const time = new Date(typeof created_at === "string" ? created_at : NaN).getTime();
     return {
       from_address: from,
       subject: typeof subject === "string" ? subject : "",
-      body: typeof text === "string" && text.trim() ? text : "[This email has no plain text.]",
+      body:
+        typeof text === "string" && text.trim()
+          ? text
+          : htmlToText(typeof html === "string" ? html : "") || "[This email has no text.]",
+      attachments: Array.isArray(attachments) ? attachments.length : 0,
       received_at: new Date(Number.isNaN(time) ? Date.now() : time).toISOString(),
     };
   } catch {

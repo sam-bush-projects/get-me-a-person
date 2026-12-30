@@ -20,10 +20,14 @@ describe("email-case-loop", () => {
     const c = await newCase();
     const fields = { from: `${attack} <robin@example.org>`, subject: attack };
 
+    // The second body is HTML that decodes to markup.
+    const html = `<p>${attack.replaceAll("<", "&lt;")}</p>`;
+
     expect((await receive(c, { ...fields, text: attack })).status).toBe(200);
+    expect((await receive(c, { ...fields, id: "in_2", text: null, html })).status).toBe(200);
 
     const view = await c.view();
     expect(view).not.toMatch(/<script|<b /);
-    expect(view.split("&lt;script&gt;alert(&quot;1&quot;)&lt;/script&gt;")).toHaveLength(4);
+    expect(view.split("&lt;script&gt;alert(&quot;1&quot;)&lt;/script&gt;")).toHaveLength(7);
   });
 });

@@ -37,7 +37,7 @@ Reviewed 2026-12-27 by the main session, updated 2026-12-29. Paths are under `pa
 4. `test/inbound.test.ts`, `test/pages.test.ts`; `0004_replies.sql`, `src/email/webhook.ts`, `src/routes/inbound.ts`, `fetchReceived()` in `src/email/resend.ts`. The notice has no body: fetch it from Resend, and return an error if that fails so the notice comes again. `ratelimits` in `wrangler.jsonc`: rate limit before the database (AC-20).
 5. More in `test/inbound.test.ts`; `src/email/text.ts`, a migration for the attachment count.
 6. `test/replies.test.ts`, 8 invented samples; `src/ai/judge.ts`, `src/cases/handle-email.ts`, `src/email/alerts.ts`, a `samples` script.
-7. `test/reply-check.test.ts`, more in `replies.test.ts` and AC-5's second reply; `src/cases/reply-check.ts`, thread headers. The claim fails once the case is `person`, or after 50 emails in a day (AC-21).
+7. `test/reply-check.test.ts`, more in `replies.test.ts` and AC-5's second reply; `src/cases/reply-check.ts`, thread headers. The claim fails once the case is `person`, or after 50 emails in a day (AC-21). Proposed, not in the spec yet, so agree it with the maintainer and add it there first: check the sender before replying automatically, because anyone who learns a case's address can forge one. `fetchReceived()` gets Resend's `authentication` (`spf`, `dkim`, `dmarc`; set by its mail server, `null` on older emails); without a pass, ask the owner.
 8. `test/questions.test.ts`, `test/facts.test.ts`, `test/replies-limit.test.ts`; count replies inside the claim. The number check is `src/cases/facts.ts`, from slice 2.
 9. `test/follow-ups.test.ts`, `test/send-failures.test.ts`; a cron trigger, bounce notices, emails left in `sending`.
 10. `test/take-over.test.ts`, `test/close.test.ts`; copy the outcome and delete in one batch.
@@ -85,9 +85,9 @@ Slice 5 adds, marked (5) below: attachments, HTML-only emails and the length cut
 - `src/email/webhook.ts`: `verifyNotice(headers, rawBody, secret, now)`. HMAC-SHA256 over `<svix-id>.<svix-timestamp>.<raw body>` with the base64 part of the secret after `whsec_`, through `crypto.subtle.verify` (constant time). `svix-signature` is a list split by spaces; any `v1,<base64>` entry that matches is enough. The timestamp must be within 5 minutes either way. Missing headers, bad base64 or a bad secret mean false, never a throw. No new dependency.
 - Case address: `case-<32 hex>@…` anywhere in `to`, `cc`, `bcc` and `received_for`, matched without case. The lookup and the insert are each one statement (`json_each` for the list). An email naming two cases goes on both.
 - `src/email/resend.ts` gains `fetchReceived()`: `GET https://api.resend.com/emails/receiving/<id>` ((5) with `?html_format=cid`) with the same headers and timeout as sending (no idempotency key). It returns null on any failure or an unusable answer. The id is URL-encoded.
-- (5) `src/email/text.ts`: `htmlToText()` for an email with no plain text: drops comments, `style`, `script`, `head`; line breaks for block tags; keeps `http(s)` link targets after the link text; decodes common and numeric entities without throwing. It must run in linear time: no pattern that rescans to the end of the text for each `<`.
-- Migration `0004_replies.sql`: a separate `replies` table (`email_id`, `case_id`, `from_address`, `subject`, `body`, `received_at`; slice 5 adds `attachments`, a count), primary key `(email_id, case_id)`, insert with `ON CONFLICT DO NOTHING`. So `emails` stays outgoing only and `getEmail()` still finds the one email. (5) The body is cut at 100,000 characters with a line saying so. Slice 6 makes `addReply()` report whether a row was new, so each email is judged once. `received_at` is Resend's `created_at` as an ISO time, or now if unreadable.
-- Case page: replies under the sent email, oldest first: from, time, subject, body in the read-only box, and (5) "This email had N attachments. They are not stored." The state of the case does not change in this slice.
+- (5) `src/email/text.ts`: `htmlToText()` for an email with no plain text: drops comments, `style`, `script`, `title` (not all of `head`: its end tag is optional, so an unclosed one would lose the email); line breaks for block tags, a space between table cells; a `<` that starts no tag stays; keeps `http(s)` link targets after the link text; decodes common and numeric entities, and leaves an unknown or invalid one as it is, without throwing. No text at all (say, one image) is stored as `[This email has no text.]`, which replaces slice 4's line. It must run in linear time: no pattern that rescans to the end of the text for each `<`.
+- Migration `0004_replies.sql`: a separate `replies` table (`email_id`, `case_id`, `from_address`, `subject`, `body`, `received_at`; slice 5 adds `attachments`, a count, in `0005_attachments.sql`, 0 for older rows), primary key `(email_id, case_id)`, insert with `ON CONFLICT DO NOTHING`. So `emails` stays outgoing only and `getEmail()` still finds the one email. (5) The body is cut at 100,000 characters, never inside a surrogate pair, with a line saying so (`replyBody()` in `src/cases/domain.ts`), for both kinds of body. Slice 6 makes `addReply()` report whether a row was new, so each email is judged once. `received_at` is Resend's `created_at` as an ISO time, or now if unreadable.
+- Case page: replies under the sent email, oldest first: from, time, subject, body in the read-only box, and (5) "This email had 1 attachment. It is not stored." or "This email had N attachments. They are not stored.", and nothing for 0. The count is Resend's `attachments` list, inline images included. The state of the case does not change in this slice.
 - Tests: `test/inbound.test.ts` (AC-4, AC-5, AC-20; in slice 5 AC-24), more in `test/pages.test.ts` (AC-17: HTML in sender, subject and body) and `test/access.test.ts` (AC-1: the exception is one method and path). `testEnv()` gains the secret, made at run time, and a limiter fake that counts per key; a helper signs notices. One test reads `wrangler.jsonc` for the limit. One uses Svix's published test vector.
 
 **Risks:** `AGENTS.md` is 9 bytes under its cap: trim it before adding to it. Unit tests use a D1 fake because it runs the real SQL with no Docker; it is not D1, so the first deployed case is the real check. Golden slice lines move to this package in a separate PR after slice 3.
@@ -99,8 +99,8 @@ Slice 5 adds, marked (5) below: attachments, HTML-only emails and the length cut
 | 1   | merged      | feat/app-sign-in             | 9   |
 | 2   | merged      | claude/project-thread-8c03va | 10  |
 | 3   | merged      | claude/project-thread-xhxfys | 12  |
-| 4   | in review   | claude/project-thread-644edy |     |
-| 5   | not started |                              |     |
+| 4   | merged      | claude/project-thread-644edy | 16  |
+| 5   | in review   | claude/project-thread-p9cjdj |     |
 | 6   | not started |                              |     |
 | 7   | not started |                              |     |
 | 8   | not started |                              |     |
@@ -109,10 +109,10 @@ Slice 5 adds, marked (5) below: attachments, HTML-only emails and the length cut
 
 ## Next session
 
-Start line: `Build slice 5 of docs/specs/email-case-loop.md`, in a new session from latest main.
+Start line: `Build slice 6 of docs/specs/email-case-loop.md`, in a new session from latest main.
 
-Now: branch claude/project-thread-644edy, uncommitted none, last `pnpm check` passed, next action merge slice 4's PR.
+Now: branch claude/project-thread-p9cjdj, uncommitted none, last `pnpm check` passed, next action merge slice 5's PR.
 
-Read: the spec, `packages/app/AGENTS.md`, `packages/app/test/helpers.ts` (`testApp()`, `newCase()`, `receive()`, `postNotice()`), `packages/app/src/routes/inbound.ts`.
+Read: the spec, `packages/app/AGENTS.md`, `packages/app/test/helpers.ts` (`testApp()`, `newCase()`, `receive()`, `postNotice()`), `packages/app/src/routes/inbound.ts`, `packages/app/src/email/resend.ts` (`fetchReceived()`).
 
-Lessons: Node 26 is required (`.nvmrc`); a cloud container may have an older one. Tests are about half of a slice's core lines, and spec and handoff edits count too, so plan source at under 200. Read this whole file before writing tests: "From the spec's last review" adds rules the criteria don't show. `getEmail()` assumes one outgoing email per case: slice 7 breaks that. Nearly all of `pnpm check`'s time is one file, `review-verdicts.test.ts`; while building, run the app's own tests.
+Lessons: Node 26 is required (`.nvmrc`); a cloud container may have an older one. Tests are about half of a slice's core lines, and spec and handoff edits count too, so plan source at under 200. Read this whole file before writing tests: "From the spec's last review" adds rules the criteria don't show. `getEmail()` assumes one outgoing email per case: slice 7 breaks that. Nearly all of `pnpm check`'s time is one file, `review-verdicts.test.ts`; while building, run the app's own tests. A stored body can end with our own cut line, or be only `[This email has no text.]`: slice 6 should make that second one `unsure` without asking the AI.
