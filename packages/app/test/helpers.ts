@@ -294,7 +294,7 @@ export function stopAt(app: App, event: string) {
   return () => app.env.DB.sql.exec("DROP TRIGGER stop");
 }
 
-// Only recording a send sets this column.
+// Recording a send sets this column. So does a bounce.
 export const RECORD_SEND = "UPDATE OF provider_id ON emails";
 
 // A notice that an email of ours did not arrive, with text the app must never repeat.

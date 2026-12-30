@@ -128,6 +128,7 @@ describe("email-case-loop", () => {
       const email = c.rows("emails").at(-1)!;
       expect([email.state, alerts(c).length]).toEqual(["uncertain", 1]);
       await c.post(`${c.path}/wait`, {});
+      expect(state(c)).toBe("waiting");
       const others = c.rows("emails").slice(0, -1);
       for (let i = 0; i < 2; i++) {
         const args = ["email.bounced", "re_lost", c.address, undefined, email.to_address] as const;
@@ -147,7 +148,9 @@ describe("email-case-loop", () => {
     c.env.DB.sql.exec("UPDATE emails SET state = 'uncertain', provider_id = NULL");
     await send();
     c.env.DB.sql.exec("UPDATE emails SET state = 'uncertain', provider_id = NULL");
-    await failureNotice(c, "email.bounced", "re_a");
+    // The same notice twice takes only one.
+    for (let i = 0; i < 2; i++) await failureNotice(c, "email.bounced", "re_a");
+    expect(lost(c)).toHaveLength(1);
     expect(c.rows("emails").map((e) => e.provider_id)).toEqual([null, "re_a"]);
     await failureNotice(c, "email.bounced", "re_b");
     expect(c.rows("emails").map((e) => e.provider_id)).toEqual(["re_b", "re_a"]);
