@@ -24,7 +24,7 @@ pnpm check
 ## Build a feature
 
 1. Do the open rows in [`docs/setup.md`](docs/setup.md) before the first feature.
-2. Start your first feature with the `write-spec` skill. If the idea is still rough, run the `grill-me` skill first to agree a brief.
+2. Start your first feature by describing it. A new idea starts with the `grill-me` interview, unless you say skip, and `write-spec` then drafts the spec from the agreed brief.
 3. A human approves the spec. The `implement-spec` skill then builds it, one slice per PR, and a human merges.
 
 A change to a path in [`.github/security-paths.txt`](.github/security-paths.txt) needs a security review before the push. Add a path when a feature brings a new sensitive area.
